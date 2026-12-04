@@ -155,7 +155,10 @@ jobs:
         shell: bash
         run: node scripts/verify-bin-manifest.mjs
 
-      - run: npm ci
+      # Not a bare `npm ci`: see the install:ci script in package.json. Native
+      # dependency builds have to run AFTER patches/ is applied, or node-gyp
+      # fails on tar 8 and npm deletes the optional cpu-features package.
+      - run: npm run install:ci
 
       - run: npm run typecheck
 

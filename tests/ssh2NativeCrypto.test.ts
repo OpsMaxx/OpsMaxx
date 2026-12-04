@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { createRequire } from 'node:module'
 
 // ssh2's native crypto binding must actually be built.
@@ -32,6 +33,27 @@ describe("ssh2's native crypto", () => {
     ).toBe(true)
   })
 
+  // An optional dependency whose install script fails is DELETED by npm, so
+  // cpu-features vanished from 0.66.0 and 0.66.1 on Windows and Linux even
+  // though the lockfile still lists it, and the postinstall rebuild had
+  // nothing left to rebuild. Hence install:ci, which runs every install script
+  // after patch-package rather than before it.
+  it('kept and built cpu-features', () => {
+    const dir = dirname(require.resolve('cpu-features/package.json'))
+    expect(
+      existsSync(join(dir, 'build', 'Release', 'cpufeatures.node')),
+      'cpu-features has no build/Release/cpufeatures.node: install with `npm run install:ci`.'
+    ).toBe(true)
+  })
+
+  it('installs in CI through install:ci, never a bare npm ci', () => {
+    for (const wf of ['ci', 'release', 'vpn-e2e']) {
+      const text = readFileSync(`.github/workflows/${wf}.yml`, 'utf8')
+      expect(text, `${wf}.yml runs a bare npm ci`).not.toMatch(/run:\s*npm ci\b/)
+      expect(text, `${wf}.yml does not run install:ci`).toMatch(/run: npm run install:ci/)
+    }
+  })
+
   it('has the node-gyp patch for the node-gyp that is installed', () => {
     const { version } = require('node-gyp/package.json') as { version: string }
     expect(
@@ -43,5 +65,6 @@ describe("ssh2's native crypto", () => {
   it('rebuilds the native modules after the patch is applied', () => {
     const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> }
     expect(scripts.postinstall).toMatch(/^patch-package && npm rebuild ssh2 cpu-features$/)
+    expect(scripts['install:ci']).toBe('npm ci --ignore-scripts && patch-package && npm rebuild')
   })
 })

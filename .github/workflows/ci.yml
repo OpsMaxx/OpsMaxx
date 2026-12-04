@@ -25,7 +25,10 @@ jobs:
           # Read from the module itself, so the two can never drift apart.
           go-version-file: sidecar/netd/go.mod
           cache-dependency-path: sidecar/netd/go.sum
-      - run: npm ci
+      # Not a bare `npm ci`: see the install:ci script in package.json. Native
+      # dependency builds have to run AFTER patches/ is applied, or node-gyp
+      # fails on tar 8 and npm deletes the optional cpu-features package.
+      - run: npm run install:ci
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run build
@@ -165,7 +168,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Not a bare `npm ci`: see the install:ci script in package.json. Native
+      # dependency builds have to run AFTER patches/ is applied, or node-gyp
+      # fails on tar 8 and npm deletes the optional cpu-features package.
+      - run: npm run install:ci
       - run: npm run build
       # The tunnel engines are not built here: extraResources' `from`
       # directories are simply absent, which electron-builder warns about and
