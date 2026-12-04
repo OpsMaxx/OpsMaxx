@@ -255,7 +255,7 @@ export function makeCicdHttp(
   secret: string,
   deps: CicdHttpDeps = {}
 ): CicdHttp {
-  const request = deps.request ?? httpRequest
+  const request: NonNullable<CicdHttpDeps['request']> = deps.request ?? httpRequest
   const root = apiRootFor(connection)
   const auth = authHeaders(connection, secret)
   const via = viaForConnection(connection, deps.lookupServer)

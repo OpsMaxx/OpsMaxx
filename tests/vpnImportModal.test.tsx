@@ -24,7 +24,7 @@ import type { DiscoveredVpnProfile } from '../src/shared/vpn'
 const okReport = {
   ok: true,
   name: 'vpn.example.com',
-  spec: { kind: 'openvpn' },
+  spec: { kind: 'openvpn', authMode: 'none' },
   stripped: [],
   warnings: []
 } as unknown as DiscoveredVpnProfile['report']
@@ -47,13 +47,14 @@ beforeEach(() => {
   vi.clearAllMocks()
   useApp.setState({ vpns: [] })
   vpnImport.mockResolvedValue(okReport)
-  commitImport.mockResolvedValue({ ok: true, spec: { kind: 'openvpn' }, vaultEntryId: 'v1' })
-  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn' }, vaultEntryId: 'v1' })
+  commitImport.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, vaultEntryId: 'v1' })
+  commitImportFile.mockResolvedValue({ ok: true, spec: { kind: 'openvpn', authMode: 'none' }, vaultEntryId: 'v1' })
   discoverProfiles.mockResolvedValue([])
   pathFor.mockReturnValue('/Users/x/Downloads/work.ovpn')
   stubBridge({
     vpn: { import: vpnImport, commitImport, commitImportFile, discoverProfiles },
-    sftp: { pathFor }
+    sftp: { pathFor },
+    platform: async () => 'win32'
   })
 })
 
@@ -158,6 +159,47 @@ describe('a profile found on this machine', () => {
     await userEvent.click(await screen.findByText('Review'))
     expect(screen.getByText('comp-lzo')).toBeTruthy()
     expect(screen.getByText(/1 directive was removed/)).toBeTruthy()
+  })
+})
+
+// Reported: an `.ovpn` that needs a login gave no way to enter it during
+// setup, and the connect then asked for it in separate prompts. The import now
+// carries on into the form that holds those fields instead of closing.
+describe('a profile that signs in', () => {
+  it('opens the form with the sign-in fields instead of closing', async () => {
+    discoverProfiles.mockResolvedValue([found()])
+    commitImportFile.mockResolvedValue({
+      ok: true,
+      spec: { kind: 'openvpn', authMode: 'userpass', configRef: { vaultEntryId: 'v1', field: 'configBody' } },
+      vaultEntryId: 'v1'
+    })
+    const onClose = vi.fn()
+    render(<VpnImportModal kind="openvpn" onClose={onClose} />)
+    await userEvent.click(await screen.findByText('Review'))
+    await userEvent.click(screen.getByText('Import profile'))
+
+    expect(await screen.findByText('Username')).toBeTruthy()
+    expect(screen.getByText('Password')).toBeTruthy()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('does the same for an encrypted private key', async () => {
+    discoverProfiles.mockResolvedValue([found()])
+    commitImportFile.mockResolvedValue({
+      ok: true,
+      spec: {
+        kind: 'openvpn',
+        authMode: 'none',
+        keyEncrypted: true,
+        configRef: { vaultEntryId: 'v1', field: 'configBody' }
+      },
+      vaultEntryId: 'v1'
+    })
+    render(<VpnImportModal kind="openvpn" onClose={() => {}} />)
+    await userEvent.click(await screen.findByText('Review'))
+    await userEvent.click(screen.getByText('Import profile'))
+
+    expect(await screen.findByText('Private key passphrase')).toBeTruthy()
   })
 })
 

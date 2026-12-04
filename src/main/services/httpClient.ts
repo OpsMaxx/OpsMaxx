@@ -235,6 +235,9 @@ export interface HttpRequestContext {
    * secrets itself and stays unit-testable with a stub.
    */
   prepare: (target: HttpSshTarget) => HttpSshTarget
+  /** False for a request nobody is watching — the monitor's checks. It may
+   *  ride a VPN that starts silently, never one that raises a prompt. */
+  attended?: boolean
 }
 
 const ABORTED: HttpResult = { ok: false, error: 'The request was cancelled.', code: 'ABORTED' }
@@ -276,7 +279,7 @@ async function sendOnce(
   signal?.addEventListener('abort', onAbort, { once: true })
 
   try {
-    dialling = dial(spec.via, target.hostname, target.port, timeoutMs, (t) => ctx.prepare(t))
+    dialling = dial(spec.via, target.hostname, target.port, timeoutMs, (t) => ctx.prepare(t), ctx.attended ?? true)
     // A dial through a slow SSH handshake is the longest wait there is, so an
     // abort must not sit behind it. The dial is left to finish and closed then.
     dialled = await (signal

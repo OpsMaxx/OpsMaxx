@@ -198,9 +198,13 @@ OpenVPN has no userspace mode — it needs a TUN device, so it needs elevation.
 Bundling it removed the install, not the prompt: OpsMaxx still asks on every
 connect, exactly as before, and never stores the answer.
 
-- **Windows**: if the OpenVPN Interactive Service is present (it comes with the
-  official MSI) OpsMaxx uses it and there is no UAC prompt. Otherwise you get
-  one UAC prompt per connect.
+- **Windows**: OpsMaxx asks the OpenVPN Interactive Service first (it comes
+  with the official MSI). When the service starts the tunnel, there is no UAC
+  prompt. When the service is not running, or it refuses the request, you get
+  one UAC prompt per connect. The service checks requests against its own
+  rules, so having it installed does not guarantee it accepts. The profile's
+  log says which route was taken, and when the service refused, it gives the
+  service's own error code and reason.
 - **macOS**: the standard macOS administrator dialog. OpsMaxx never sees,
   stores or transmits your password — macOS collects it.
 - **Linux**: `pkexec`, falling back to `sudo`. OpsMaxx does not install a
@@ -248,14 +252,34 @@ Downloading a profile should not silently reroute your entire machine.
 OpsMaxx adds `--route-nopull` and ignores a pushed `redirect-gateway` unless
 you explicitly turn full-tunnel on for that profile.
 
+### Signing in
+
+A profile whose `.ovpn` uses `auth-user-pass` without inline credentials needs
+a username and password. A profile with an encrypted private key needs its
+passphrase. You can save both in the profile's dialog: **Username**,
+**Password** and **Private key passphrase**. They go into the vault, never into
+the profile itself. The import opens that dialog straight away for a profile
+that needs them. Leave a field blank to keep what is saved; **Forget saved
+sign-in** removes them when you press Save.
+
+Anything not saved is asked for at connect time. Username and password come in
+one prompt. A **Save to this profile** box stores what you typed, so the next
+connect does not ask. A prompt left unanswered closes after two minutes, and
+the connect stops.
+
+The 60-second connect deadline starts when OpenVPN has actually started, not
+when you press Connect, and it pauses while a prompt is open. Time spent on the
+administrator prompt or typing a password therefore never counts against it.
+If OpenVPN never starts, for example because an administrator prompt was left
+unanswered, the attempt ends after five minutes.
+
 ### One-time codes
 
 Profiles using a static challenge (`SC:` on the password request) prompt for the
-code each time. The code is never stored and never pre-filled. With
-`--auth-nocache` — which OpsMaxx always sets — a reconnect asks again. That
-is expected behaviour, not a failure, and OpsMaxx waits in
-"authenticating" rather than dropping the connection if you are away from the
-keyboard.
+code each time. The code is never stored and never pre-filled, and the prompt
+does not offer to save it. With `--auth-nocache`, which OpsMaxx always sets, a
+reconnect asks again. That is expected behaviour, not a failure. The prompt
+waits two minutes for an answer, then closes and stops the connect.
 
 ---
 
@@ -333,7 +357,16 @@ is already the actionable thing.
 
 A server or database connection can name a VPN profile. When you connect:
 
-1. OpsMaxx starts the profile if it is not already up and waits for it.
+1. OpsMaxx starts the profile if it is not already up and waits for it. That is
+   for a connection **you** opened. Background work never starts a profile that
+   would raise a prompt (OpenVPN, or system-mode WireGuard). Background work
+   here means the Monitor panel, the fleet check, HTTP service checks, and
+   commands or queries run by an AI agent. Such work uses the tunnel if it is
+   already up and otherwise fails with the VPN's name. It may still start a
+   userspace WireGuard, Tailscale, ngrok or frp profile, because those start
+   without asking anyone anything. The fleet view shows a server whose VPN is
+   down as **not checked** and does not alert on it: nobody tried to reach the
+   host.
 2. In userspace mode it opens a short-lived local forward into the tunnel and
    dials that. In system mode the route already exists and it just dials.
 3. If the VPN fails to come up, you see **the VPN's** error, not a downstream
@@ -415,6 +448,8 @@ See [AI-SECURITY.md](AI-SECURITY.md).
 | "The program that runs this tunnel could not be found" | For WireGuard, and OpenVPN on macOS and Linux: reinstall OpsMaxx — antivirus sometimes quarantines bundled binaries. For OpenVPN on Windows, and frp everywhere: install it yourself (see above). Details names any copy that was found and refused, such as an frpc older than 0.62.0 |
 | "does not match its expected checksum" | The bundled binary was altered. Reinstall; do not override |
 | OpenVPN asks for the code again after a reconnect | Expected. Codes are never cached |
+| Windows asks for administrator rights on every OpenVPN connect | The OpenVPN Interactive Service is not running or refused the request. The profile's log says which, with the service's reason |
+| A server behind OpenVPN shows "not checked" in the fleet view | Its VPN is down. Background checks do not start a VPN that would prompt; connect to the server or start the VPN |
 | frp says "port already used" | Another proxy — possibly someone else's — already claims that remote port on that frp server |
 
 The per-profile log drawer holds the engine's own output, already scrubbed of

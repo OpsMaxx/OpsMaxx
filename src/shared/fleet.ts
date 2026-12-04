@@ -112,6 +112,9 @@ export interface FleetSampleEvent {
   // its own probes.
   host?: HostMetrics
   error?: string
+  /** Not checked: the host sits behind a VPN that is down and only a person may
+   *  start. Shown, but it is not "unreachable" — nobody tried to reach it. */
+  skipped?: string
   /**
    * Present only on the sweeps where the slow host-facts probe was also due,
    * which is roughly one sweep in thirty. Its absence means "not collected on

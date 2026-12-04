@@ -249,6 +249,18 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
       setCreated(profile)
       return
     }
+    // An `.ovpn` that says `auth-user-pass` with nothing inline needs a login
+    // on every connect. Reported as the credentials being asked for in a
+    // separate prompt after setup — so the setup now carries on into the form
+    // that holds the username and password fields, instead of ending first.
+    if (
+      spec.kind === 'openvpn' &&
+      ((spec.authMode !== 'none' && !spec.passwordRef) || (spec.keyEncrypted && !spec.keyPassphraseRef))
+    ) {
+      toast(t('vpn.import.importedNeedsLogin', { name: profile.name }), 'ok')
+      setCreated(profile)
+      return
+    }
     toast(t('vpn.import.importedStart', { name: profile.name }), 'ok')
     onClose()
   }

@@ -5,6 +5,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { VpnErrorCode, VpnPrompt, VpnState, VpnStats, VpnStatus } from '../../../shared/vpn'
+import { decodeVpnLogin } from '../../../shared/vpn'
 import { VpnError, classifyEngineLine } from './errors'
 
 // A typed client for the OpenVPN management interface.
@@ -640,6 +641,21 @@ export class OpenVpnManagement {
     }
 
     let username = this.hooks.credentials().username
+    let password = this.hooks.credentials().password
+
+    // Neither stored: one prompt for both. Two in a row for one sign-in was
+    // half of the reported "it keeps asking for my credentials".
+    if (event.needsUsername && !username && !password) {
+      const answer = await this.hooks.askUser({ kind: 'login', label: event.raw.slice(10).trim(), echo: true })
+      const login = answer === null ? null : decodeVpnLogin(answer)
+      if (login === null) {
+        this.cancel(null, 'The sign-in prompt was cancelled.')
+        return
+      }
+      username = login.username
+      password = login.password
+    }
+
     if (event.needsUsername && !username) {
       const answer = await this.hooks.askUser({ kind: 'username', label: event.raw.slice(10).trim(), echo: true })
       if (answer === null) {
@@ -649,7 +665,6 @@ export class OpenVpnManagement {
       username = answer
     }
 
-    let password = this.hooks.credentials().password
     if (!password) {
       const answer = await this.hooks.askUser({ kind: 'password', label: event.raw.slice(10).trim(), echo: false })
       if (answer === null) {

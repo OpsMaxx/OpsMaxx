@@ -145,6 +145,13 @@ export function FleetWatcher(): null {
       // forget the estate every two minutes.
       if (e.facts) reportFacts(e.serverId, e.facts, e.at)
       else if (e.factsError) reportFactsError(e.serverId, e.factsError, e.at)
+      if (e.skipped) {
+        // Not checked: its VPN is down and only a person may start it. Shown
+        // in the panel, never alerted — the host may be perfectly healthy, and
+        // a monitor that cries about a working machine is worse than silence.
+        reportError(e.serverId, e.skipped, e.at)
+        return
+      }
       if (!e.host) {
         // Recorded, not dropped. A host refusing SSH for six hours used to be
         // indistinguishable from one that is fine, because this returned here.

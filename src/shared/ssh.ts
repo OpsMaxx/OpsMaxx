@@ -364,7 +364,14 @@ export interface MetricsResult {
   ok: boolean
   error?: string
   data?: HostMetrics
+  /** The host was never dialled: its VPN is down and only a person may bring
+   *  it up. Says nothing about whether the host itself is healthy. */
+  notDialled?: true
 }
+
+/** The `code` on the error an unattended connect throws when a server's VPN
+ *  is down and starting it would raise a prompt. */
+export const VPN_NEEDS_PERSON = 'VPN_NEEDS_PERSON'
 
 /**
  * What an on-demand host read must be given.

@@ -491,6 +491,12 @@ function vpnVaultEntries(): Map<string, VaultEntry> {
   return byId
 }
 
+/** One VPN secret by ref, for a write that has to carry a value it is not
+ *  replacing into a new entry. Throws as a start would. */
+export function readVpnSecretRef(ref: VpnSecretRef): string {
+  return readVpnRef(ref, vpnVaultEntries())
+}
+
 function readVpnRef(ref: VpnSecretRef, entries: Map<string, VaultEntry>): string {
   const entry = entries.get(ref.vaultEntryId)
   if (!entry) {
