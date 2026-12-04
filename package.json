@@ -57,7 +57,7 @@
     "opsmaxx": "./out/cli/index.js"
   },
   "scripts": {
-    "postinstall": "patch-package",
+    "postinstall": "patch-package && npm rebuild ssh2 cpu-features",
     "dev": "electron-vite dev",
     "demo": "node scripts/demo.mjs",
     "demo:shots": "node scripts/demo.mjs --shots",
