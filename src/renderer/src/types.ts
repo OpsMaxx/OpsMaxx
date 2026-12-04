@@ -139,6 +139,13 @@ export interface Server {
    */
   sftpOnly?: boolean
   /**
+   * Also offer SSH algorithms modern OpenSSH disabled (#58) when connecting to
+   * this server: SHA-1 key exchanges, CBC and 3DES ciphers, `ssh-dss` host
+   * keys, MD5 MACs. Appended after the modern defaults, never instead of them.
+   * See LEGACY_SSH_ALGORITHMS in shared/ssh.ts. Absent means off.
+   */
+  legacyAlgorithms?: boolean
+  /**
    * This server also speaks RDP, on the port and with the login named here.
    *
    * A field on `Server` rather than a record of its own, for the same reason

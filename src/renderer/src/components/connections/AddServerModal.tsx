@@ -248,6 +248,7 @@ export function AddServerModal(): React.JSX.Element {
   const [hops, setHops] = useState<Hop[]>(existing?.route ?? [])
   const [vpnProfileId, setVpnProfileId] = useState<UUID | null>(existing?.vpnProfileId ?? null)
   const [sftpOnly, setSftpOnly] = useState(existing?.sftpOnly === true)
+  const [legacyAlgorithms, setLegacyAlgorithms] = useState(existing?.legacyAlgorithms === true)
   // Folder shares. NOT part of `fields`: they are per-machine and live in
   // main's own file, never on the server record, which syncs and is backed up
   // (see services/reverseMount.ts). Loaded from main, saved back through it.
@@ -563,6 +564,9 @@ export function AddServerModal(): React.JSX.Element {
         // than the one already stored — otherwise the test cannot tell them
         // whether the path they are about to save actually works.
         agentSocket: auth === 'agent' ? agentSocket.trim() || undefined : undefined,
+        // The box as it stands, so Test answers the question the user is
+        // asking — "does it connect with legacy algorithms on?" — before Save.
+        ...(legacyAlgorithms ? { legacyAlgorithms: true } : {}),
         hops: isCloud ? [] : hops,
         vpnProfileId: isCloud ? undefined : vpnProfileId || undefined,
         /**
@@ -661,6 +665,9 @@ export function AddServerModal(): React.JSX.Element {
       // machine has none, and carrying `sftpOnly` there would describe a
       // restriction on a protocol this record says nothing about.
       sftpOnly: speaks === 'rdp' ? false : sftpOnly,
+      // Absent rather than false when off, so a record that never had it does
+      // not change shape on Save. Meaningless without SSH.
+      ...(speaks !== 'rdp' && legacyAlgorithms ? { legacyAlgorithms: true } : { legacyAlgorithms: undefined }),
       // Marks which halves are real. Absent means SSH, which is every server
       // saved before this existed.
       ...(speaks === 'rdp' ? { rdpOnly: true } : { rdpOnly: false }),
@@ -1345,6 +1352,29 @@ export function AddServerModal(): React.JSX.Element {
                 components={{ mono: <span className="mono" /> }}
               />
             </span>
+          </span>
+        </label>
+      )}
+
+      {/* #58: old servers (Windows Server 2003, old switches) that only speak
+          SHA-1 key exchange and CBC ciphers. Off by default, per server, and
+          said in red, because it lowers what this connection will accept. */}
+      {speaks !== 'rdp' && (
+        <label className="row" style={{ gap: 'var(--sp-2)', alignItems: 'flex-start', marginBottom: 'var(--sp-3)' }}>
+          <input
+            type="checkbox"
+            checked={legacyAlgorithms}
+            onChange={(e) => setLegacyAlgorithms(e.target.checked)}
+            style={{ marginTop: 3 }}
+          />
+          <span className="col" style={{ gap: 2 }}>
+            <span>{t('connections.addServer.legacyAlgorithmsLabel')}</span>
+            <span className="field-hint">{t('connections.addServer.legacyAlgorithmsHint')}</span>
+            {legacyAlgorithms && (
+              <span className="field-hint" style={{ color: 'var(--danger)' }}>
+                {t('connections.addServer.legacyAlgorithmsWarning')}
+              </span>
+            )}
           </span>
         </label>
       )}
