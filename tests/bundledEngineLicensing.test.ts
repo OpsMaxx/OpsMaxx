@@ -42,7 +42,7 @@ describe('the OpenVPN build is pinned to something specific', () => {
     expect(pinned).toBeTruthy()
     const version = readFileSync('resources/licenses/openvpn/VERSION', 'utf8')
     expect(version).toContain(`statically linked against openssl ${pinned}\n`)
-    expect(notices).toMatch(new RegExp(`OpenSSL \\(statically linked into \`openvpn\`\\) \\| ${pinned!.replace(/\./g, '\\.')} \\|`))
+    expect(notices).toContain(`| OpenSSL (statically linked into \`openvpn\`) | ${pinned} |`)
   })
 
   it('writes the corresponding source from the commit it built', () => {
