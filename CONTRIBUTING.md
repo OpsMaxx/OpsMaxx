@@ -8,11 +8,16 @@ and code are all welcome, and you do not need to be an Electron expert to help.
 ```bash
 git clone https://github.com/OpsMaxx/OpsMaxx.git
 cd OpsMaxx
-npm install
+npm run install:ci
 npm run dev
 ```
 
 Requires **Node.js 20+**.
+
+`install:ci` is `npm ci` with the install scripts deferred until `patches/` has been
+applied. A bare `npm ci` or `npm install` on a machine with no cached Node headers builds ssh2's
+native crypto without the node-gyp patch, and npm then deletes the optional `cpu-features`
+package. The app still runs, but it falls back to slower JavaScript crypto.
 
 Before opening a pull request:
 

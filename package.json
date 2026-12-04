@@ -58,6 +58,7 @@
   },
   "scripts": {
     "postinstall": "patch-package && npm rebuild ssh2 cpu-features",
+    "install:ci": "npm ci --ignore-scripts && patch-package && npm rebuild",
     "dev": "electron-vite dev",
     "demo": "node scripts/demo.mjs",
     "demo:shots": "node scripts/demo.mjs --shots",
