@@ -34,6 +34,17 @@ describe('the OpenVPN build is pinned to something specific', () => {
     expect(openvpnScript).toContain('verifying openssl tarball')
   })
 
+  // The committed VERSION and the notices are what a reader checks against.
+  // Bumping the pin without rebuilding leaves both naming the old OpenSSL --
+  // which, after a security bump, claims a vulnerable build is still shipped.
+  it('names the pinned OpenSSL everywhere a reader would look', () => {
+    const pinned = /OPENSSL_VERSION="\$\{OPENSSL_VERSION:-([0-9.]+)\}"/.exec(openvpnScript)?.[1]
+    expect(pinned).toBeTruthy()
+    const version = readFileSync('resources/licenses/openvpn/VERSION', 'utf8')
+    expect(version).toContain(`statically linked against openssl ${pinned}\n`)
+    expect(notices).toContain(`| OpenSSL (statically linked into \`openvpn\`) | ${pinned} |`)
+  })
+
   it('writes the corresponding source from the commit it built', () => {
     // GPL-2.0 §3. `git archive` of the verified commit, so the archive cannot
     // drift from the binary even if the working tree does.

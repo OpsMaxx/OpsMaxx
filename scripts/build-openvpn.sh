@@ -53,8 +53,8 @@ OPENVPN_REPO="https://github.com/OpenVPN/openvpn.git"
 
 # OpenSSL 3.5 is the current LTS line. Pinned by SHA-256 of the release
 # tarball rather than by URL alone: the URL is a CDN, the hash is the bytes.
-OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.8}"
-OPENSSL_SHA256="${OPENSSL_SHA256:-a8f84a39918ec6415ce765d9b429d313ba97b8143169c172e734b9514464f5b2}"
+OPENSSL_VERSION="${OPENSSL_VERSION:-3.5.10}"
+OPENSSL_SHA256="${OPENSSL_SHA256:-809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03}"
 OPENSSL_URL="https://github.com/openssl/openssl/releases/download/openssl-${OPENSSL_VERSION}/openssl-${OPENSSL_VERSION}.tar.gz"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

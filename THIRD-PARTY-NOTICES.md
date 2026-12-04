@@ -47,7 +47,7 @@ Built or fetched by the scripts in `scripts/`, verified against
 | `tsnet` / Tailscale (linked into `opsmaxx-netd`) | pinned in `sidecar/netd/go.mod` | BSD-3-Clause | all | `tailscale.com` |
 | `ngrok-go` (linked into `opsmaxx-netd`) | pinned in `sidecar/netd/go.mod` | MIT | all | `golang.ngrok.com/ngrok/v2` |
 | `openvpn` | v2.6.22 | **GPL-2.0** with OpenSSL exception | macOS, Linux | `github.com/OpenVPN/openvpn` |
-| OpenSSL (statically linked into `openvpn`) | 3.5.8 | Apache-2.0 | macOS, Linux | `github.com/openssl/openssl` |
+| OpenSSL (statically linked into `openvpn`) | 3.5.10 | Apache-2.0 | macOS, Linux | `github.com/openssl/openssl` |
 | `wintun.dll` | 0.14.1 | **Proprietary** — see below | Windows | `wintun.net/builds` (prebuilt, unmodified) |
 
 frp is not bundled: OpsMaxx drives an `frpc` the user installs themselves.
