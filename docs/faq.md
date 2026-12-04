@@ -62,6 +62,19 @@ Yes — unlimited chained hops per server, configured in the same dialog as the 
 Each hop can either reuse a saved server's credentials or define its own server, port, user and
 key. `ProxyJump` entries in `~/.ssh/config` are imported as jump hosts automatically.
 
+### Can it connect to old servers that need legacy SSH algorithms?
+
+Yes, per server. Tick **Allow legacy algorithms (insecure)** in the server's dialog. That
+connection then also offers SHA-1 key exchange (including `diffie-hellman-group1-sha1`),
+CBC and 3DES ciphers, `ssh-dss` host keys and MD5 MACs. It's meant for machines that
+can't be upgraded, such as Windows Server 2003 or old network gear. Modern algorithms are
+still offered first, so a server that supports them still gets them.
+
+It is off by default, and it applies only to the server you tick it on. For an old jump host
+in front of a modern server, tick it on the jump host. The jump host must be a saved server
+for this, and the server behind it keeps the modern set. AI agents can't turn it on: no MCP
+tool changes it.
+
 ### Which databases does it support?
 
 PostgreSQL, MySQL, SQL Server, MongoDB, Redis and ClickHouse — each with a table/collection browser, a

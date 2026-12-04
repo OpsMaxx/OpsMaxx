@@ -13,6 +13,26 @@ import type { DiskMount } from './mounts'
  */
 export type SshAuth = 'password' | 'key' | 'agent' | 'certificate'
 
+/**
+ * What a server marked "Allow legacy algorithms" additionally offers.
+ *
+ * Asked for in #58: a Windows Server 2003 jump host that only speaks
+ * `diffie-hellman-group1-sha1`, `aes128-cbc` and `ssh-rsa`, which OpsMaxx
+ * refused while PuTTY and MobaXterm connect. Each list is APPENDED to ssh2's
+ * defaults, never substituted: a modern server still negotiates a modern
+ * algorithm, because the first mutually supported entry wins. Everything here
+ * is something ssh2 1.17 implements; nothing is added that it would reject.
+ *
+ * `ssh-rsa` host keys and `hmac-sha1` are not listed because ssh2 already
+ * offers them by default.
+ */
+export const LEGACY_SSH_ALGORITHMS = {
+  kex: ['diffie-hellman-group14-sha1', 'diffie-hellman-group-exchange-sha1', 'diffie-hellman-group1-sha1'],
+  cipher: ['aes256-cbc', 'aes192-cbc', 'aes128-cbc', '3des-cbc'],
+  serverHostKey: ['ssh-dss'],
+  hmac: ['hmac-sha1-96', 'hmac-md5', 'hmac-md5-96', 'hmac-ripemd160']
+} as const
+
 export interface SshHop {
   host: string
   port: number
@@ -57,6 +77,14 @@ export interface SshHop {
    * the agent the user actually keeps their keys in. See shared/sshAgent.ts.
    */
   agentSocket?: string
+  /**
+   * Also offer the key exchanges, ciphers, MACs and host-key types modern
+   * OpenSSH disabled years ago, for this hop only. See LEGACY_SSH_ALGORITHMS.
+   *
+   * Set in main from the saved server record (`preparedSshTarget`), per hop, so
+   * a legacy jump host does not weaken the modern server behind it.
+   */
+  legacyAlgorithms?: boolean
   /**
    * The OpenSSH certificate to present, as the contents of a `*-cert.pub`.
    *

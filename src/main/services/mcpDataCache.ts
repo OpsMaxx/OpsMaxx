@@ -68,6 +68,12 @@ export interface CachedServer {
    * name - and never a token or a key, because there are none to hold.
    */
   cloud?: CloudTarget
+  /**
+   * The user ticked "Allow legacy algorithms" on this server. Read from the
+   * saved record only, by `preparedSshTarget`, so nothing but the server form
+   * can weaken a connection: no MCP tool sets or returns it.
+   */
+  legacyAlgorithms?: true
 }
 
 export interface CachedDatabase {
@@ -248,7 +254,9 @@ function parseServers(raw: unknown): CachedServer[] {
         route: parseRoute(s.route),
         vpnProfileId: typeof s.vpnProfileId === 'string' ? s.vpnProfileId : null,
         ...(rdp ? { rdp } : {}),
-        ...(isValidCloudTarget(s.cloud) ? { cloud: s.cloud } : {})
+        ...(isValidCloudTarget(s.cloud) ? { cloud: s.cloud } : {}),
+        // `=== true`, not truthy: a hand-edited "false" string must not turn it on.
+        ...(s.legacyAlgorithms === true ? { legacyAlgorithms: true as const } : {})
       }
     })
 }

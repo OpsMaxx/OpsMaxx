@@ -182,5 +182,24 @@ export function preparedSshTarget<T extends SshHop & { serverId?: string; hops?:
   // Cloud last, and it is another pure annotation: a server that is not a cloud
   // one comes back untouched, so every existing caller is unaffected and every
   // cloud one is handled without being edited.
-  return withCloudTransport(withVpnTransport(resolveChainSecrets(withRev)))
+  return withCloudTransport(withVpnTransport(resolveChainSecrets(withLegacyAlgorithms(withRev))))
+}
+
+/**
+ * Mark each hop whose saved server allows legacy algorithms (#58).
+ *
+ * Per hop, from that hop's own record: a Windows 2003 jump host can need
+ * `diffie-hellman-group1-sha1` without the modern server behind it being
+ * offered it too. A flag the caller already set is kept -- the server form's
+ * Test connection runs before the record is saved -- but a saved record is the
+ * only other source, so an MCP tool, which builds its config in main, cannot
+ * weaken a connection: none of them carries the field.
+ */
+function withLegacyAlgorithms<T extends SshHop & { serverId?: string; hops?: SshHop[] }>(cfg: T): T {
+  const mark = <H extends SshHop & { serverId?: string }>(h: H): H =>
+    h.legacyAlgorithms || !h.serverId || !getCachedServer(h.serverId)?.legacyAlgorithms
+      ? h
+      : { ...h, legacyAlgorithms: true }
+  const top = mark(cfg)
+  return Array.isArray(cfg.hops) ? { ...top, hops: cfg.hops.map((h) => mark(h as SshHop & { serverId?: string })) } : top
 }

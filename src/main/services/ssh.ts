@@ -5,6 +5,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { WebContents, app } from 'electron'
 import type { SshCloseInfo, SshConnectConfig, SshHop, SshStatus, SshStatusPhase } from '../../shared/ssh'
+import { LEGACY_SSH_ALGORITHMS } from '../../shared/ssh'
 import type { CloudTarget } from '../../shared/cloud'
 import { LocalizedError } from '../../shared/i18n'
 import { agentForHop } from '../../shared/sshAgent'
@@ -462,6 +463,10 @@ async function connectClient(
       host: hop.host,
       port: hop.port || 22,
       username: hop.username,
+      // Only for a server the user marked "Allow legacy algorithms" (#58), and
+      // only appended: the modern defaults stay first, so this hop still
+      // negotiates a modern algorithm whenever the server offers one.
+      ...(hop.legacyAlgorithms ? { algorithms: legacyAlgorithmConfig() } : {}),
       /**
        * A backstop only. The real deadline is `armHandshakeDeadline` below.
        *
@@ -1421,6 +1426,17 @@ function assertVpnCarriesTraffic(
   }
   const vars = { server: cfg.serverName ?? cfg.host, state: vs.state, detail: vs.error ?? '' }
   throw new LocalizedError(vs.error ? 'main.ssh.vpnNotConnected' : 'main.ssh.vpnNotConnectedNoDetail', vars)
+}
+
+/** ssh2's `algorithms` option for a legacy hop: every list appended to the
+ *  defaults. Exported for the test that pins it. */
+export function legacyAlgorithmConfig(): NonNullable<ConnectConfig['algorithms']> {
+  return {
+    kex: { append: [...LEGACY_SSH_ALGORITHMS.kex] },
+    cipher: { append: [...LEGACY_SSH_ALGORITHMS.cipher] },
+    serverHostKey: { append: [...LEGACY_SSH_ALGORITHMS.serverHostKey] },
+    hmac: { append: [...LEGACY_SSH_ALGORITHMS.hmac] }
+  } as NonNullable<ConnectConfig['algorithms']>
 }
 
 async function vpnDial(
