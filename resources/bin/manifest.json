@@ -41,16 +41,6 @@
       "size": 222488,
       "version": "0.14.1"
     },
-    "darwin-x64/openvpn": {
-      "sha256": "8925e3ad3ada944e98522a34f45a481735b62854cc8cae271d9e86600972f35e",
-      "size": 6613456,
-      "version": "2.6.22"
-    },
-    "darwin-arm64/openvpn": {
-      "sha256": "a959cebe528bc7422538fb91b5e482eb99d928be619b1d3f98a6ba01742d3c46",
-      "size": 6070424,
-      "version": "2.6.22"
-    },
     "darwin-x64/opsmaxx-addyd": {
       "sha256": "ec02d1a7a8b4b3aadf030a78708924a9258bdaf7aebf88efc13eae2e9b4338ad",
       "size": 10475408,
@@ -80,6 +70,16 @@
       "sha256": "1acdbf7339df51962fa45d219766a84872da7d6972beaab5e8049400104a1145",
       "size": 9546752,
       "version": "0.48.0"
+    },
+    "darwin-x64/openvpn": {
+      "sha256": "5b22bb6691bc0768e16a45e1345cf87c8ff1e54631858ce2a8f604fe9916c7fe",
+      "size": 6634264,
+      "version": "2.6.22"
+    },
+    "darwin-arm64/openvpn": {
+      "sha256": "ab202187287c10ae745d12b2b40ea2231841ea8b8a18d6d3c14d38fde13aee1f",
+      "size": 6090952,
+      "version": "2.6.22"
     }
   }
 }
