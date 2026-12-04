@@ -38,8 +38,8 @@ func TestTheVendoredDependenciesArePinned(t *testing.T) {
 	want := map[string]string{
 		"filippo.io/edwards25519":          "v1.2.0",
 		"github.com/blinklabs-io/go-bip39": "v0.2.0",
-		"golang.org/x/crypto":              "v0.57.0",
-		"golang.org/x/text":                "v0.42.0",
+		"golang.org/x/crypto":              "v0.59.0",
+		"golang.org/x/text":                "v0.44.0",
 	}
 	for module, version := range want {
 		re := regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(module) + `\s+(v\S+)`)
