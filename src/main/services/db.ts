@@ -173,7 +173,10 @@ async function buildOverVpn(cfg: DbConnectConfig, allowPrompt = false): Promise<
     )
   }
 
-  const started = await vpnStart(vpnId)
+  // `allowPrompt` false is an agent's query or a background check: it may use
+  // a tunnel that starts silently, but never raise an OpenVPN or administrator
+  // prompt nobody asked for. See `vpnStart`.
+  const started = await vpnStart(vpnId, { attended: allowPrompt })
   if (!started.ok) {
     // Surface the VPN's own words. A downstream ETIMEDOUT tells the user
     // nothing about the fact that their tunnel never came up.

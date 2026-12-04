@@ -218,7 +218,13 @@ async function runWin32(req: ElevationRequest): Promise<ElevatedProcess> {
     // A refusal from the service is expected rather than exceptional — it
     // validates the options itself and rejects anything outside its own config
     // directories — so fall through to UAC exactly as OpenVPN-GUI does.
-    if (viaService) return viaService
+    if ('proc' in viaService) {
+      req.log?.('started through the OpenVPN Interactive Service, so Windows did not ask for permission')
+      return viaService.proc
+    }
+    req.log?.(`the OpenVPN Interactive Service did not start this tunnel (${viaService.reason}); asking Windows for permission instead`)
+  } else if (probe.method === 'uac') {
+    req.log?.('the OpenVPN Interactive Service is not running, so Windows asks for permission on every connect')
   }
 
   return runViaUac(req)
@@ -276,7 +282,9 @@ function adoptLauncher(child: ChildProcess): ElevatedProcess {
   }
 }
 
-async function tryInteractiveService(req: ElevationRequest): Promise<ElevatedProcess | null> {
+async function tryInteractiveService(
+  req: ElevationRequest
+): Promise<{ proc: ElevatedProcess } | { reason: string }> {
   // The service always runs the openvpn.exe from its own installation and
   // takes only the option string, so req.command selects the route and is not
   // itself executed. stdin is empty by design: this module never carries a
@@ -287,10 +295,17 @@ async function tryInteractiveService(req: ElevationRequest): Promise<ElevatedPro
     ''
   )
   const reply = await exchange(message)
-  if (!reply) return null
+  if (!reply) return { reason: 'it did not answer' }
   const parsed = parseInteractiveServiceReply(reply)
-  if (!parsed || parsed.error !== 0 || parsed.pid === null) return null
-  return adoptForeignPid(parsed.pid)
+  if (!parsed) return { reason: 'its reply could not be read' }
+  if (parsed.error !== 0 || parsed.pid === null) {
+    // The service's own words: the failing step and its message, e.g. a
+    // config outside its directories for a user not in "OpenVPN
+    // Administrators". Neither carries a secret — the options never do.
+    const code = `0x${parsed.error.toString(16).padStart(8, '0')}`
+    return { reason: [code, parsed.label, parsed.message].filter(Boolean).join(': ') }
+  }
+  return { proc: adoptForeignPid(parsed.pid) }
 }
 
 function exchange(message: Buffer): Promise<Buffer | null> {

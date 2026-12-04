@@ -5,12 +5,42 @@ import type { VpnPrompt } from '../../types'
 import { bridgeOn } from '../../lib/bridge'
 import { useT } from '../../lib/i18n'
 import type { MessageKey } from '../../../../shared/i18n'
+import { encodeVpnLogin } from '../../../../shared/vpn'
+import { useApp } from '../../store/app'
+import { toast } from '../../store/toast'
+import { storeOpenVpnSecrets, type TypedOpenVpnSecrets } from './openvpnSecrets'
 
 const FIELD_LABEL: Record<VpnPrompt['kind'], MessageKey> = {
   otp: 'vpn.prompt.fieldCode',
   password: 'vpn.prompt.fieldPassword',
   passphrase: 'vpn.prompt.fieldPassphrase',
-  username: 'vpn.prompt.fieldUsername'
+  username: 'vpn.prompt.fieldUsername',
+  // The second field of a `login` prompt; the username has its own label.
+  login: 'vpn.prompt.fieldPassword'
+}
+
+/**
+ * "Save to this profile", run after the answer has gone to the engine so the
+ * connection is never held up by a vault write.
+ *
+ * Chained, because a profile can ask twice in a row (password, then key
+ * passphrase) and each save reads the profile the previous one wrote. Run side
+ * by side, the second would build on the old refs, release the entry the first
+ * had just created, and leave the profile pointing at nothing.
+ */
+let saving: Promise<void> = Promise.resolve()
+
+function saveAnswer(profileId: string, typed: TypedOpenVpnSecrets, reason: (name: string) => string): void {
+  saving = saving.then(async () => {
+    const profile = useApp.getState().vpns.find((v) => v.id === profileId)
+    if (!profile || profile.spec.kind !== 'openvpn') return
+    const res = await storeOpenVpnSecrets(profile.name, profile.workspaceId, profile.spec, typed, reason(profile.name))
+    if (!res.ok) {
+      toast(res.error ?? 'The credentials could not be saved to the vault.', 'error')
+      return
+    }
+    useApp.getState().upsertVpnProfile({ ...profile, spec: res.spec })
+  })
 }
 
 // Answers an engine's mid-connection challenge: an OpenVPN static challenge, a
@@ -29,7 +59,12 @@ export function VpnPromptModal(): React.JSX.Element | null {
   // up on it.
   const [queue, setQueue] = useState<VpnPrompt[]>([])
   const [value, setValue] = useState('')
+  // The first field of a `login` prompt.
+  const [username, setUsername] = useState('')
+  const [remember, setRemember] = useState(false)
   const field = useRef<HTMLInputElement>(null)
+  const userField = useRef<HTMLInputElement>(null)
+  const profileKind = useApp((s) => s.vpns.find((v) => v.id === queue[0]?.profileId)?.spec.kind)
 
   useEffect(() => {
     return bridgeOn('vpn.onPrompt', window.opsmaxx?.vpn?.onPrompt, (p) => {
@@ -50,7 +85,9 @@ export function VpnPromptModal(): React.JSX.Element | null {
   // fire for the first of them. This is the one field in the app where the user
   // is already waiting and starts typing before looking at the window.
   useEffect(() => {
-    if (requestId) field.current?.focus()
+    if (!requestId) return
+    ;(queue[0]?.kind === 'login' ? userField : field).current?.focus()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the request, see above
   }, [requestId])
 
   if (!request) return null
@@ -61,12 +98,32 @@ export function VpnPromptModal(): React.JSX.Element | null {
   const advance = (): void => {
     setQueue((q) => q.slice(1))
     setValue('')
+    setUsername('')
+    setRemember(false)
   }
+
+  const isLogin = request.kind === 'login'
+  const ready = !!value && (!isLogin || !!username.trim())
+  // Never for a one-time code: it is worthless the moment it is used, and a
+  // stored one would silently turn two factors back into one. Only OpenVPN
+  // asks through this channel for anything worth keeping.
+  const canRemember = request.kind !== 'otp' && profileKind === 'openvpn'
 
   const submit = (): void => {
     // Matches the disabled Continue button, so Enter and the button agree.
-    if (!value) return
-    window.opsmaxx?.vpn.replyPrompt(request.id, value)
+    if (!ready) return
+    window.opsmaxx?.vpn.replyPrompt(request.id, isLogin ? encodeVpnLogin(username.trim(), value) : value)
+    if (remember && canRemember) {
+      const typed: TypedOpenVpnSecrets =
+        request.kind === 'login'
+          ? { username: username.trim(), password: value }
+          : request.kind === 'username'
+            ? { username: value }
+            : request.kind === 'passphrase'
+              ? { keyPassphrase: value }
+              : { password: value }
+      saveAnswer(request.profileId, typed, (name) => t('vpn.profileForm.credentialsUnlockReason', { name }))
+    }
     advance()
   }
 
@@ -91,7 +148,7 @@ export function VpnPromptModal(): React.JSX.Element | null {
           <button className="btn" onClick={cancel}>
             {t('common.cancel')}
           </button>
-          <button className="btn primary" disabled={!value} onClick={submit}>
+          <button className="btn primary" disabled={!ready} onClick={submit}>
             {t('common.continue')}
           </button>
         </>
@@ -107,13 +164,32 @@ export function VpnPromptModal(): React.JSX.Element | null {
           </span>
         </div>
 
+        {isLogin && (
+          <label className="field">
+            <span className="field-label">{t('vpn.prompt.fieldUsername')}</span>
+            <input
+              ref={userField}
+              className="input"
+              autoComplete="off"
+              spellCheck={false}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') field.current?.focus()
+              }}
+            />
+          </label>
+        )}
+
         <label className="field">
           <span className="field-label">{t(FIELD_LABEL[request.kind])}</span>
           <input
             ref={field}
             className="input"
             // echo:false is the engine saying "do not put this on screen".
-            type={request.echo ? 'text' : 'password'}
+            // A login prompt's echo flag is about the username; its second
+            // field is a password whatever the engine said.
+            type={request.echo && !isLogin ? 'text' : 'password'}
             autoComplete="off"
             spellCheck={false}
             value={value}
@@ -123,6 +199,15 @@ export function VpnPromptModal(): React.JSX.Element | null {
             }}
           />
         </label>
+
+        {canRemember && (
+          <label className="row" style={{ gap: 6, alignItems: 'center' }}>
+            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+            <span className="faint" style={{ fontSize: 'var(--fs-caption)' }}>
+              {t('vpn.prompt.remember')}
+            </span>
+          </label>
+        )}
 
         {request.kind === 'otp' && (
           <span className="faint" style={{ fontSize: 11 }}>

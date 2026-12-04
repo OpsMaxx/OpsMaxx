@@ -16,6 +16,7 @@ import type {
   VpnPrompt,
   VpnStatus
 } from '../src/shared/vpn'
+import { encodeVpnLogin } from '../src/shared/vpn'
 import type { ResolvedVpnSecrets, VpnDriverContext } from '../src/main/services/vpn/driver'
 import type { ElevatedProcess, ElevationRequest, Elevator } from '../src/main/services/vpn/elevation'
 import { emitOvpnConfig, OVPN_PULL_FILTER_REJECTS } from '../src/main/services/vpn/parsers'
@@ -97,6 +98,9 @@ interface HarnessOptions {
   /** Replaces the supervised launcher, for the elevation cases. */
   elevator?: Elevator
   connectTimeoutMs?: number
+  startTimeoutMs?: number
+  /** How long `askUser` takes to answer, standing in for a person typing. */
+  answerDelayMs?: number
   maxRestarts?: number
 }
 
@@ -154,6 +158,7 @@ function makeHarness(o: HarnessOptions = {}): Harness {
     askUser: async (p) => {
       prompts.push(p.kind)
       promptLabels.push(p.label)
+      if (o.answerDelayMs) await new Promise((r) => setTimeout(r, o.answerDelayMs))
       return answers.length > 0 ? (answers.shift() ?? null) : null
     },
     supervisor
@@ -196,6 +201,7 @@ function makeHarness(o: HarnessOptions = {}): Harness {
       : supervisedLauncher(),
     resolveEngine: async () => engine,
     connectTimeoutMs: o.connectTimeoutMs ?? 5_000,
+    startTimeoutMs: o.startTimeoutMs,
     gracefulTimeoutMs: 500,
     backoff: { baseMs: 5, maxMs: 20, jitter: 0 },
     crashLoop: { windowMs: 60_000, maxRestarts: o.maxRestarts ?? 5 }
@@ -545,6 +551,23 @@ describe('OpenVPN driver credentials', () => {
     await h.driver.stop(h.profile.id)
   })
 
+  // Two prompts in a row for one sign-in was part of the reported "keeps
+  // asking for my credentials".
+  it('asks for username and password in one prompt when it holds neither', async () => {
+    const h = makeHarness({
+      fail: ['--tick-ms', '25'],
+      secrets: { username: undefined, password: undefined, all: [] },
+      answers: [encodeVpnLogin('typed-user', 'typed-pass')]
+    })
+
+    const result = await h.driver.start(h.profile, h.ctx)
+    expect(result.ok).toBe(true)
+    expect(h.prompts).toEqual(['login'])
+    expect(h.raw()).toContain('AUTHPASS typed-pass')
+
+    await h.driver.stop(h.profile.id)
+  })
+
   it('asks for a password it does not hold rather than starting without one', async () => {
     const h = makeHarness({
       fail: ['--tick-ms', '25'],
@@ -576,6 +599,42 @@ describe('OpenVPN driver failure handling', () => {
 
     await expect(h.driver.start(h.profile, h.ctx)).rejects.toMatchObject({
       code: 'handshake-timeout'
+    })
+  })
+
+  // Reported on Windows: the UAC dialog and the credential prompts spent the
+  // 60 seconds, so a tunnel that connects in fifteen failed as a timeout.
+  it('does not count time spent answering a credential prompt', async () => {
+    const h = makeHarness({
+      fail: ['--tick-ms', '25'],
+      secrets: { password: undefined, all: [USERNAME] },
+      answers: ['typed-in'],
+      answerDelayMs: 600,
+      connectTimeoutMs: 300
+    })
+
+    const result = await h.driver.start(h.profile, h.ctx)
+    expect(result.ok).toBe(true)
+
+    await h.driver.stop(h.profile.id)
+  })
+
+  it('gives up with its own message when openvpn never dials back', async () => {
+    const h = makeHarness({
+      // An administrator prompt nobody answers: the engine never starts.
+      elevator: {
+        method: 'uac',
+        carriesStdin: false,
+        probe: async () => ({ available: true, method: 'uac' }),
+        run: async () => ({ pid: null, wait: () => new Promise(() => {}), kill: async () => {} })
+      },
+      connectTimeoutMs: 100,
+      startTimeoutMs: 300
+    })
+
+    await expect(h.driver.start(h.profile, h.ctx)).rejects.toMatchObject({
+      code: 'handshake-timeout',
+      message: expect.stringMatching(/did not start within/)
     })
   })
 

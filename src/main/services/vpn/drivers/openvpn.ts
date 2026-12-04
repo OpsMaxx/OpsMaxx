@@ -49,7 +49,17 @@ import type { SupervisedSpec } from '../supervisor'
 // OpenVPN reconnects internally rather than exiting, so a process-level
 // restart buys nothing once it is up — and under elevation it costs another
 // password prompt. This is the deadline for the *first* connection only.
+//
+// It is armed when openvpn dials the management channel and paused while a
+// credential prompt is open, so it measures openvpn and never a person. It
+// used to be armed before the launch: the UAC dialog and two credential
+// prompts then spent the 60 seconds, and a tunnel that connects in fifteen
+// was reported as "did not connect within 60s".
 const CONNECT_TIMEOUT_MS = 60_000
+// From launch to openvpn dialling back. Long, because on the UAC and
+// administrator-password routes a person is answering a prompt in this window;
+// it exists only so an engine that never starts does not hang the connect.
+const START_TIMEOUT_MS = 5 * 60_000
 const GRACEFUL_TIMEOUT_MS = 5_000
 const BACKOFF = { baseMs: 1_000, maxMs: 60_000, jitter: 0.3 }
 const CRASH_LOOP = { windowMs: 120_000, maxRestarts: 5 }
@@ -175,7 +185,8 @@ export function elevatedLauncher(elevator: Elevator = elevatorForPlatform()): Op
         command: o.spec.command,
         args: o.spec.args,
         cwd: o.spec.cwd,
-        stdin: o.spec.stdinPayload
+        stdin: o.spec.stdinPayload,
+        log: (line) => o.ctx.log(line, 'app')
       })
 
       // No restart, ever. Every attempt is another password prompt, and a
@@ -237,6 +248,7 @@ export interface OpenVpnDriverOptions {
   resolveEngine?: (spec: OpenVpnSpec) => Promise<VpnEngineInfo>
   platform?: NodeJS.Platform
   connectTimeoutMs?: number
+  startTimeoutMs?: number
   gracefulTimeoutMs?: number
   backoff?: { baseMs: number; maxMs: number; jitter: number }
   crashLoop?: { windowMs: number; maxRestarts: number }
@@ -257,6 +269,7 @@ export function createOpenVpnDriver(opts: OpenVpnDriverOptions = {}): OpenVpnDri
   const launcher = opts.launcher ?? elevatedLauncher()
   const platform = opts.platform ?? process.platform
   const connectTimeoutMs = opts.connectTimeoutMs ?? CONNECT_TIMEOUT_MS
+  const startTimeoutMs = opts.startTimeoutMs ?? START_TIMEOUT_MS
   const gracefulTimeoutMs = opts.gracefulTimeoutMs ?? GRACEFUL_TIMEOUT_MS
   const backoff = opts.backoff ?? BACKOFF
   const crashLoop = opts.crashLoop ?? CRASH_LOOP
@@ -280,6 +293,17 @@ export function createOpenVpnDriver(opts: OpenVpnDriverOptions = {}): OpenVpnDri
   function clearConnectTimer(s: Session): void {
     if (s.connectTimer) clearTimeout(s.connectTimer)
     s.connectTimer = null
+  }
+
+  /** (Re)start the deadline for the attempt still in progress. */
+  function armTimer(s: Session, ms: number, message: string): void {
+    clearConnectTimer(s)
+    if (!s.settle || s.connected) return
+    s.connectTimer = setTimeout(() => fail(s, new VpnError('handshake-timeout', message), ''), ms)
+  }
+
+  function armConnectTimer(s: Session): void {
+    armTimer(s, connectTimeoutMs, `openvpn did not connect within ${Math.round(connectTimeoutMs / 1000)}s.`)
   }
 
   /** End the start attempt. `error` is null for an outcome the user chose. */
@@ -443,7 +467,16 @@ export function createOpenVpnDriver(opts: OpenVpnDriverOptions = {}): OpenVpnDri
         {
           emit: (patch) => onEmit(session, patch),
           log: (line, stream) => ctx.log(line, stream),
-          askUser: (p) => ctx.askUser(p),
+          // The deadline stops while a person is typing and restarts in full
+          // once they answer; see CONNECT_TIMEOUT_MS.
+          askUser: async (p) => {
+            clearConnectTimer(session)
+            try {
+              return await ctx.askUser(p)
+            } finally {
+              armConnectTimer(session)
+            }
+          },
           // Read fresh on every prompt rather than captured once: with
           // `--auth-nocache` a reconnect re-asks, and a re-prompt then is
           // expected behaviour rather than a failure (E30).
@@ -517,7 +550,12 @@ export function createOpenVpnDriver(opts: OpenVpnDriverOptions = {}): OpenVpnDri
           // The driver owns the connect deadline below so the failure can be
           // named; this is only a backstop for a readiness promise that never
           // settles at all.
-          readinessTimeoutMs: connectTimeoutMs + 5_000,
+          // Credential prompts pause the driver's deadline and have no limit
+          // of their own, so this backstop is a day rather than a minute: a
+          // person who steps away from the password prompt comes back to it,
+          // not to a killed engine. (Not "infinite": setTimeout fires at once
+          // for anything above 2^31-1 ms.)
+          readinessTimeoutMs: 24 * 60 * 60_000,
           gracefulStop: async () => {
             // The control channel first. On Windows there is no SIGTERM for a
             // non-console child, so this is the only chance openvpn gets to
@@ -553,16 +591,17 @@ export function createOpenVpnDriver(opts: OpenVpnDriverOptions = {}): OpenVpnDri
           }
         }
 
-        session.connectTimer = setTimeout(() => {
-          fail(
-            session,
-            new VpnError(
-              'handshake-timeout',
-              `openvpn did not connect within ${Math.round(connectTimeoutMs / 1000)}s.`
-            ),
-            ''
-          )
-        }, connectTimeoutMs)
+        armTimer(
+          session,
+          startTimeoutMs,
+          `openvpn did not start within ${Math.round(startTimeoutMs / 60_000)} minutes. If an administrator prompt is still open, close it and connect again.`
+        )
+        // Swapped for the connect deadline the moment openvpn dials in. A
+        // rejection here is the channel closing, which the exit reports.
+        management.whenConnected().then(
+          () => armConnectTimer(session),
+          () => undefined
+        )
 
         session.proc = await launcher.launch({
           spec: supervised,

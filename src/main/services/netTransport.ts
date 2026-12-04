@@ -127,14 +127,17 @@ export async function vpnConnect(
   vpnProfileId: string,
   host: string,
   port: number,
-  timeoutMs: number
+  timeoutMs: number,
+  // False for a check on a timer: it may use a tunnel that starts silently but
+  // never one that prompts. See `vpnStart`.
+  attended = true
 ): Promise<{ socket: net.Socket; close: () => void }> {
   const { vpnOpenForward, vpnStart } = await import('./vpn/manager')
 
   // First, and before anything can time out downstream. A profile that failed
   // to come up has a real reason, and an ETIMEDOUT twenty seconds later hides
   // it behind something that looks like a broken CI server.
-  const started = await vpnStart(vpnProfileId)
+  const started = await vpnStart(vpnProfileId, { attended })
   if (!started.ok) {
     throw new Error(started.error ?? 'The VPN for this request could not be started.')
   }
@@ -201,7 +204,8 @@ export async function dial(
   host: string,
   port: number,
   timeoutMs: number,
-  prepare: (target: HttpSshTargetLike) => HttpSshTargetLike
+  prepare: (target: HttpSshTargetLike) => HttpSshTargetLike,
+  attended = true
 ): Promise<DialResult> {
   if (via.kind === 'server') {
     const conn = await acquire(prepare(via.server) as Parameters<typeof acquire>[0])
@@ -213,7 +217,7 @@ export async function dial(
     }
   }
   if (via.kind === 'vpn') {
-    const dialled = await vpnConnect(via.vpnProfileId, host, port, timeoutMs)
+    const dialled = await vpnConnect(via.vpnProfileId, host, port, timeoutMs, attended)
     return { transport: dialled.socket, conn: null, closeVpn: dialled.close }
   }
   return { transport: await tcpConnect(host, port, timeoutMs), conn: null, closeVpn: null }

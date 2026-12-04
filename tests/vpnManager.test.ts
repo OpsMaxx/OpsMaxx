@@ -769,3 +769,45 @@ describe('lifecycle', () => {
     expect(supervisorCalls).toContain('stopAll')
   })
 })
+
+// Reported on Windows: Cancel on the OpenVPN UAC or credential prompt brought
+// the prompts straight back, because the Monitor panel's sampler started the
+// tunnel again on its next tick. An unattended start may still bring up a
+// tunnel that asks nobody anything — that is how agents and the fleet sweep
+// reach servers behind userspace WireGuard — but never one that prompts.
+describe('a start nobody is watching', () => {
+  const systemWg = (): VpnProfile => {
+    const p = wgProfile()
+    return { ...p, spec: { ...p.spec, mode: 'system' } as VpnProfile['spec'] }
+  }
+
+  it('starts a tunnel that cannot prompt', async () => {
+    const r = await mgr.vpnStart('v1', { attended: false })
+    expect(r.ok).toBe(true)
+    expect(events).toContain('driver.start')
+  })
+
+  it('refuses one that would raise an administrator prompt, naming the VPN', async () => {
+    profiles = [systemWg()]
+    const r = await mgr.vpnStart('v1', { attended: false })
+    expect(r.ok).toBe(false)
+    expect(r.error).toMatch(/"office" is not connected/)
+    expect(r.needsPerson).toBe(true)
+    expect(events).not.toContain('driver.start')
+  })
+
+  it('still starts it when a person asked', async () => {
+    profiles = [systemWg()]
+    const r = await mgr.vpnStart('v1', { attended: true })
+    expect(r.ok).toBe(true)
+  })
+
+  it('counts OpenVPN as prompting whatever it is configured with', () => {
+    const ovpn = {
+      ...wgProfile(),
+      spec: { kind: 'openvpn', authMode: 'none', configRef: { vaultEntryId: 'c', field: 'configBody' } }
+    } as unknown as VpnProfile
+    expect(mgr.vpnStartNeedsPerson(ovpn)).toBe(true)
+    expect(mgr.vpnStartNeedsPerson(wgProfile())).toBe(false)
+  })
+})

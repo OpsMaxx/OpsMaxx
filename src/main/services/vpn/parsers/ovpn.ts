@@ -1146,7 +1146,8 @@ function finish(ctx: Ctx, opts: OvpnParseOptions): VpnImportResultInternal {
     ctx.warnings.push('This profile signs in with a username and password, which you will need to add to the profile.')
   }
   const key = ctx.inline.get('key')
-  if (key && /ENCRYPTED/.test(key)) {
+  const keyEncrypted = !!key && /ENCRYPTED/.test(key)
+  if (keyEncrypted) {
     ctx.warnings.push('The private key in this profile is encrypted, so you will need its passphrase to connect.')
   }
 
@@ -1159,6 +1160,7 @@ function finish(ctx: Ctx, opts: OvpnParseOptions): VpnImportResultInternal {
     kind: 'openvpn',
     configRef: { vaultEntryId: PENDING_VAULT_ENTRY, field: 'configBody' },
     authMode,
+    ...(keyEncrypted ? { keyEncrypted: true } : {}),
     // E13. Never true at import: a downloaded file does not get to decide that
     // all of the user's traffic moves.
     redirectGateway: false,

@@ -6,6 +6,7 @@ import { toast } from '../../store/toast'
 import { clsx } from '../../lib/format'
 import { bridgeHas } from '../../lib/bridge'
 import { withVaultUnlock } from '../../lib/withVaultUnlock'
+import { openVpnSecretEntries, storeOpenVpnSecrets, type TypedOpenVpnSecrets } from './openvpnSecrets'
 import { isCidr, isWireGuardKey, parseVpnEndpoint, tailscaleHostname } from '../../../../shared/vpn'
 import { userSuppliesEngine } from '../../../../shared/vpnEngines'
 import type {
@@ -133,6 +134,12 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
   // state means Cancel discards it the way Cancel discards every other edit.
   const [pendingKey, setPendingKey] = useState<PendingKey | null>(null)
   const [saving, setSaving] = useState(false)
+  // An OpenVPN username and password typed here, held until Save for the same
+  // reason as `pendingKey`: a secret on the spec is a secret in a JSON blob.
+  // Empty means "leave what is stored alone".
+  const [creds, setCreds] = useState<TypedOpenVpnSecrets>({})
+  // Vault entries the user asked to forget, released on Save.
+  const [forgotten, setForgotten] = useState<string[]>([])
 
   /**
    * This machine's own name for a Tailscale node, held until Save.
@@ -224,6 +231,28 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
       }
     }
 
+    // Stored before the profile, so a refusal (a locked vault, most likely)
+    // leaves the form open with what the user typed still in it.
+    if (spec.kind === 'openvpn' && (creds.username || creds.password || creds.keyPassphrase)) {
+      setSaving(true)
+      try {
+        const stored = await storeOpenVpnSecrets(
+          name,
+          draft.workspaceId,
+          spec,
+          creds,
+          t('vpn.profileForm.credentialsUnlockReason', { name })
+        )
+        if (!stored.ok) {
+          toast(stored.error ?? t('vpn.profileForm.credentialsNotSaved'), 'error')
+          return
+        }
+        spec = stored.spec
+      } finally {
+        setSaving(false)
+      }
+    }
+
     // The per-device name, which is a separate write to a separate store —
     // `vpn-state/`, not the profile. Before `upsertVpnProfile`, because a
     // refusal here has to leave the form open with the field still holding
@@ -241,6 +270,9 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
     }
 
     upsertVpnProfile({ ...draft, name, spec })
+    // "Forget saved" only cleared the refs on the draft; the entries go once
+    // the profile no longer points at them, and not at all on Cancel.
+    for (const id of forgotten) void window.opsmaxx?.vpn.deleteSecrets(id)
     toast(t('vpn.profileForm.saved', { name }), 'ok')
     onClose()
   }
@@ -316,6 +348,9 @@ export function VpnProfileForm({ profile, onClose, focus }: VpnProfileFormProps)
             shown={shown}
             onChange={setSpec}
             focus={focus}
+            creds={creds}
+            onCreds={setCreds}
+            onForget={(entries) => setForgotten((f) => [...new Set([...f, ...entries])])}
           />
         )}
         {draft.spec.kind === 'frp' && (
@@ -420,7 +455,9 @@ function usePlatform(): NodeJS.Platform | null {
   const [platform, setPlatform] = useState<NodeJS.Platform | null>(null)
   useEffect(() => {
     let live = true
-    void window.opsmaxx?.platform().then((p) => {
+    // `?.()` as well: an older preload without the method must leave the
+    // answer unknown, not throw inside an effect.
+    void window.opsmaxx?.platform?.().then((p) => {
       if (live) setPlatform(p)
     })
     return () => {
@@ -1107,6 +1144,9 @@ interface OvpnProps {
   shown: Set<string>
   onChange: (spec: OpenVpnSpec) => void
   focus?: VpnFormFocus
+  creds: TypedOpenVpnSecrets
+  onCreds: (creds: TypedOpenVpnSecrets) => void
+  onForget: (entries: string[]) => void
 }
 
 const AUTH_LABEL: Record<OpenVpnAuthMode, MessageKey> = {
@@ -1217,10 +1257,29 @@ function TailscaleFields({
   )
 }
 
-function OpenVpnFields({ spec, issue, onChange, shown, focus }: OvpnProps): React.JSX.Element {
+function OpenVpnFields({
+  spec,
+  issue,
+  onChange,
+  shown,
+  focus,
+  creds,
+  onCreds,
+  onForget
+}: OvpnProps): React.JSX.Element {
   const t = useT()
   const set = (patch: Partial<OpenVpnSpec>): void => onChange({ ...spec, ...patch })
   const platform = usePlatform()
+  const savedOrAsked = (ref: unknown): string =>
+    ref ? t('vpn.profileForm.openvpnSavedPlaceholder') : t('vpn.profileForm.openvpnAskedPlaceholder')
+  const saved = !!(spec.usernameRef || spec.passwordRef || spec.keyPassphraseRef)
+  // "Nothing is stored, so you will be asked" is wrong the moment something is
+  // typed into the boxes below, even before Save.
+  const typing = !!(creds.username || creds.password || creds.keyPassphrase)
+  const authIssue: IssueMap =
+    typing && issue.authMode?.code === 'no-stored-credentials'
+      ? Object.fromEntries(Object.entries(issue).filter(([path]) => path !== 'authMode'))
+      : issue
 
   return (
     <>
@@ -1237,11 +1296,77 @@ function OpenVpnFields({ spec, issue, onChange, shown, focus }: OvpnProps): Reac
             </option>
           ))}
         </select>
-        <Issue at="authMode" map={issue} shown={shown} />
+        <Issue at="authMode" map={authIssue} shown={shown} />
         <span className="field-hint">
           {t('vpn.profileForm.openvpnCredentialsHint')}
         </span>
       </label>
+
+      {spec.authMode !== 'none' && (
+        <>
+          <label className="field">
+            <span className="field-label">{t('vpn.profileForm.openvpnUsername')}</span>
+            <input
+              className="input"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={savedOrAsked(spec.usernameRef)}
+              value={creds.username ?? ''}
+              onChange={(e) => onCreds({ ...creds, username: e.target.value })}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">{t('vpn.profileForm.openvpnPassword')}</span>
+            <input
+              className="input"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder={savedOrAsked(spec.passwordRef)}
+              value={creds.password ?? ''}
+              onChange={(e) => onCreds({ ...creds, password: e.target.value })}
+            />
+            {spec.authMode === 'userpass-otp' && (
+              <span className="field-hint">{t('vpn.profileForm.openvpnOtpStillAsked')}</span>
+            )}
+          </label>
+        </>
+      )}
+
+      {/* Shown for a key the importer saw was encrypted, and for any profile
+          that already has a passphrase saved, so it can be replaced. */}
+      {(spec.keyEncrypted || spec.keyPassphraseRef) && (
+        <label className="field">
+          <span className="field-label">{t('vpn.profileForm.openvpnKeyPassphrase')}</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={savedOrAsked(spec.keyPassphraseRef)}
+            value={creds.keyPassphrase ?? ''}
+            onChange={(e) => onCreds({ ...creds, keyPassphrase: e.target.value })}
+          />
+        </label>
+      )}
+
+      {saved && (
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="btn sm"
+            onClick={() => {
+              // Takes effect on Save, like every other edit here; the vault
+              // entries are released then and not at all on Cancel.
+              onForget(openVpnSecretEntries(spec))
+              onCreds({})
+              onChange({ ...spec, usernameRef: undefined, passwordRef: undefined, keyPassphraseRef: undefined })
+            }}
+          >
+            <Trash2 size={13} /> {t('vpn.profileForm.openvpnForget')}
+          </button>
+          <span className="field-hint">{t('vpn.profileForm.openvpnForgetHint')}</span>
+        </div>
+      )}
 
       {spec.remotes && spec.remotes.length > 0 && (
         <div className="field">

@@ -27,7 +27,7 @@ interface Harness {
    *  server that references an entry in it. */
   block: (id: string) => void
   /** Make the next sample (only the next) report a failure. */
-  failNext: (error: string) => void
+  failNext: (error: string, notDialled?: true) => void
   resolveAll: () => void
 }
 
@@ -41,6 +41,7 @@ function harness(over: { slow?: boolean } = {}): Harness {
   // keychain, and only the first group is stopped by a locked vault.
   const blocked = new Set<string>()
   let failWith: string | null = null
+  let failNotDialled: true | undefined
   const pending: (() => void)[] = []
 
   const sampler = new FleetSampler({
@@ -50,7 +51,7 @@ function harness(over: { slow?: boolean } = {}): Harness {
       if (failWith !== null) {
         const error = failWith
         failWith = null
-        return { ok: false, error }
+        return failNotDialled ? { ok: false, error, notDialled: failNotDialled } : { ok: false, error }
       }
       return { ok: true, data: { hostname: key } }
     },
@@ -68,8 +69,9 @@ function harness(over: { slow?: boolean } = {}): Harness {
       unlocked = v
     },
     block: (id: string) => blocked.add(id),
-    failNext: (error) => {
+    failNext: (error, notDialled) => {
       failWith = error
+      failNotDialled = notDialled
     },
     resolveAll: () => {
       while (pending.length) pending.shift()!()
@@ -524,6 +526,22 @@ describe('what the sampler remembers for the MCP bridge', () => {
     expect(found?.entry.host).toBeTruthy()
     expect(found?.entry.at).toBe(goodAt)
     expect(found?.entry.error).toBe('server unreachable')
+  })
+
+  // A server behind an OpenVPN profile that is down: the sweep may not start
+  // the tunnel (it would raise a prompt), so the host is never dialled. Raising
+  // host-unreachable for it would alert on a machine that may be fine.
+  it('reports a host it could not dial for want of a VPN as skipped, not unreachable', async () => {
+    const h = harness()
+    h.sampler.configure({ enabled: true, intervalMs: 60_000, targets: [target('a')] })
+    await vi.advanceTimersByTimeAsync(0)
+    h.failNext('The VPN "office" is not connected.', true)
+    await vi.advanceTimersByTimeAsync(60_000)
+
+    const last = h.events.at(-1)
+    expect(last?.skipped).toMatch(/not connected/)
+    expect(last?.error).toBeUndefined()
+    expect(h.sampler.lookup('a')?.entry.error).toMatch(/not connected/)
   })
 
   it('clears the error once the server answers again', async () => {

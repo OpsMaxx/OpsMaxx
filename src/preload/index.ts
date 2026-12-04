@@ -190,6 +190,8 @@ import type { RdpDesktopSize, RdpTicketResult } from '../shared/rdp'
 import type { TunnelConfig, TunnelResult, TunnelSshConfig, TunnelStatus } from '../shared/tunnel'
 import type {
   FrpTokenResult,
+  OpenVpnCredentialsRequest,
+  OpenVpnCredentialsResult,
   VpnDependent,
   VpnEngineInfo,
   VpnImportResult,
@@ -1988,6 +1990,9 @@ const api = {
       token: string
       replaces?: string
     }): Promise<FrpTokenResult> => ipcRenderer.invoke('vpn:frpToken', req),
+    // An OpenVPN username and password from the profile form. Writes to the
+    // vault and returns refs; neither value comes back.
+    openvpnCredentials: (req: OpenVpnCredentialsRequest): Promise<OpenVpnCredentialsResult> => ipcRenderer.invoke('vpn:openvpnCredentials', req),
     // Called when a profile is deleted. The profile itself lives in the
     // renderer's data blob, but its key material lives in the vault and would
     // otherwise be orphaned there with no UI pointing at it.

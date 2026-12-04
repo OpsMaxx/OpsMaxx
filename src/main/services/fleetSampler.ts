@@ -56,7 +56,7 @@ import { DRIFT_FACT_PREFIX, driftToFacts } from './drift'
 // would produce an error every interval forever has to stop the loop instead:
 // see `vault-locked` below.
 
-type Sampler = (key: string, cfg: FleetTarget['cfg']) => Promise<{ ok: boolean; data?: unknown; error?: string }>
+type Sampler = (key: string, cfg: FleetTarget['cfg']) => Promise<{ ok: boolean; data?: unknown; error?: string; notDialled?: true }>
 
 /**
  * The host-facts probe, injected exactly as `sample` is.
@@ -1647,6 +1647,11 @@ export class FleetSampler {
               }
             }
             writes.push(write)
+          } else if (res.notDialled) {
+            // Its VPN is down and starting it would raise a prompt, so the host
+            // was never dialled. Not unreachable — reachability and its history
+            // stay as they were — but said, so the panel is not silently stale.
+            this.remember(t.serverId, { error: res.error ?? 'unavailable', errorAt: at })
           } else {
             const error = res.error ?? 'unavailable'
             this.remember(t.serverId, { error, errorAt: at })
@@ -1654,7 +1659,9 @@ export class FleetSampler {
             if (wasReachable !== false) writes.push({ serverId: t.serverId, at, error })
           }
           this.deps.emit(
-            res.ok && res.data
+            res.notDialled
+              ? { serverId: t.serverId, reason, at: this.now, skipped: res.error ?? 'unavailable' }
+              : res.ok && res.data
               ? {
                   serverId: t.serverId,
                   reason,

@@ -2,6 +2,7 @@ import type { Client } from 'ssh2'
 import { acquire, release, type PooledConnection } from './ssh'
 import { parseMounts } from '../../shared/mounts'
 import type { HostMetrics, MetricsResult, PortListener, ServiceUnit, SshConnectConfig } from '../../shared/ssh'
+import { VPN_NEEDS_PERSON } from '../../shared/ssh'
 
 interface Conn {
   conn: PooledConnection
@@ -595,7 +596,9 @@ async function sample(key: string, cfg: SshConnectConfig, allowPrompt = true): P
     recent.set(key, { at: Date.now(), result })
     return result
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    const error = err instanceof Error ? err.message : String(err)
+    if ((err as { code?: unknown } | null)?.code === VPN_NEEDS_PERSON) return { ok: false, error, notDialled: true }
+    return { ok: false, error }
   }
 }
 

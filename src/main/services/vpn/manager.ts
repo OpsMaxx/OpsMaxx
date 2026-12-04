@@ -258,7 +258,22 @@ function enqueue<T>(id: string, fn: () => Promise<T>): Promise<T> {
   return task
 }
 
-export function vpnStart(id: string): Promise<VpnStartResult> {
+/** Whether bringing this profile up can put a dialog in front of someone: an
+ *  administrator prompt (OpenVPN, system-mode WireGuard) or, for OpenVPN, a
+ *  username, password or one-time code. Userspace WireGuard, Tailscale, ngrok
+ *  and frp start without asking anybody anything. */
+export function vpnStartNeedsPerson(profile: VpnProfile): boolean {
+  return profile.spec.kind === 'openvpn' || (profile.spec.kind === 'wireguard' && profile.spec.mode === 'system')
+}
+
+/**
+ * `attended: false` is a caller nobody is watching — the Monitor panel's
+ * sampler, the fleet sweep, an agent's command. Such a caller may still bring
+ * up a tunnel that starts silently, as it always could, but never one that
+ * prompts: after the user pressed Cancel on an OpenVPN prompt, the sampler's
+ * next tick used to start it again and put every prompt straight back.
+ */
+export function vpnStart(id: string, opts: { attended?: boolean } = {}): Promise<VpnStartResult> {
   return enqueue(id, async () => {
     const current = bus.latest(id)
     if (current && current.state !== 'stopped' && current.state !== 'error') {
@@ -268,6 +283,13 @@ export function vpnStart(id: string): Promise<VpnStartResult> {
     const profile = vpnProfile(id)
     if (!profile) {
       return { ok: false, error: 'That VPN profile no longer exists.', errorCode: 'config-invalid' }
+    }
+    if (opts.attended === false && vpnStartNeedsPerson(profile)) {
+      return {
+        ok: false,
+        needsPerson: true,
+        error: `The VPN "${profile.name}" is not connected. Connect it from the VPN panel, or open a terminal to this server, and try again.`
+      }
     }
     return doStart(profile)
   })

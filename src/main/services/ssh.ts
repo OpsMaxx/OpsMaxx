@@ -5,7 +5,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { WebContents, app } from 'electron'
 import type { SshCloseInfo, SshConnectConfig, SshHop, SshStatus, SshStatusPhase } from '../../shared/ssh'
-import { LEGACY_SSH_ALGORITHMS } from '../../shared/ssh'
+import { LEGACY_SSH_ALGORITHMS, VPN_NEEDS_PERSON } from '../../shared/ssh'
 import type { CloudTarget } from '../../shared/cloud'
 import { LocalizedError } from '../../shared/i18n'
 import { agentForHop } from '../../shared/sshAgent'
@@ -843,15 +843,9 @@ async function openChainOverVpn(
   onHop?: (index: number, count: number) => void,
   allowPrompt = true
 ): Promise<{ clients: Client[]; client: Client; close?: () => void }> {
-  const { vpnOpenForward, vpnStart, vpnStatus } = await import('./vpn/manager')
+  const { vpnOpenForward } = await import('./vpn/manager')
   const vpnId = cfg.vpnProfileId as string
-
-  const started = await vpnStart(vpnId)
-  if (!started.ok) {
-    // The VPN's own message, not a connect timeout twenty seconds later.
-    throw started.error ? new Error(started.error) : new LocalizedError('main.ssh.vpnNotStarted')
-  }
-  assertVpnCarriesTraffic(vpnStatus(vpnId), cfg)
+  await vpnReadyFor(vpnId, cfg, allowPrompt)
 
   const first = cfg.hops?.[0] ?? cfg
   let fwd: { port: number; close: () => void } | null = null
@@ -1263,7 +1257,7 @@ export async function acquire(
   const dial = cfg.cloudTarget
     ? await cloudDial(cfg)
     : cfg.vpnProfileId
-      ? await vpnDial(cfg)
+      ? await vpnDial(cfg, allowPrompt)
       : null
   const effective = dial?.cfg ?? cfg
 
@@ -1439,17 +1433,40 @@ export function legacyAlgorithmConfig(): NonNullable<ConnectConfig['algorithms']
   } as NonNullable<ConnectConfig['algorithms']>
 }
 
-async function vpnDial(
-  cfg: SshHop & { serverId?: string; hops?: SshHop[]; vpnProfileId?: string; serverName?: string }
-): Promise<{ cfg: SshHop & { serverId?: string; hops?: SshHop[] }; release: () => void } | null> {
-  const { vpnOpenForward, vpnStart, vpnStatus } = await import('./vpn/manager')
-  const vpnId = cfg.vpnProfileId as string
-
-  const started = await vpnStart(vpnId)
+/**
+ * Make sure the server's VPN is carrying traffic.
+ *
+ * `allowPrompt` is passed on as `attended`: an unattended caller (the metrics
+ * sampler behind the Monitor panel, the fleet sweep, an agent's command) may
+ * bring up a tunnel that starts silently but never one that raises a prompt.
+ * It used to start an OpenVPN profile like anyone else, so after the user
+ * pressed Cancel the sampler's next tick raised the UAC and credential prompts
+ * again, on a timer, with nobody having asked. See `vpnStart`.
+ */
+async function vpnReadyFor(
+  vpnId: string,
+  cfg: SshHop & { serverName?: string },
+  allowPrompt: boolean
+): Promise<void> {
+  const { vpnStart, vpnStatus } = await import('./vpn/manager')
+  const started = await vpnStart(vpnId, { attended: allowPrompt })
   if (!started.ok) {
+    // Tagged so the fleet sweep can say "not checked" rather than raising
+    // host-unreachable for a host nobody actually tried to reach.
+    if (started.needsPerson) throw Object.assign(new Error(started.error), { code: VPN_NEEDS_PERSON })
+    // The VPN's own message, not a connect timeout twenty seconds later.
     throw started.error ? new Error(started.error) : new LocalizedError('main.ssh.vpnNotStarted')
   }
   assertVpnCarriesTraffic(vpnStatus(vpnId), cfg)
+}
+
+async function vpnDial(
+  cfg: SshHop & { serverId?: string; hops?: SshHop[]; vpnProfileId?: string; serverName?: string },
+  allowPrompt: boolean
+): Promise<{ cfg: SshHop & { serverId?: string; hops?: SshHop[] }; release: () => void } | null> {
+  const { vpnOpenForward } = await import('./vpn/manager')
+  const vpnId = cfg.vpnProfileId as string
+  await vpnReadyFor(vpnId, cfg, allowPrompt)
 
   const first = cfg.hops?.[0] ?? cfg
   const consumer = {

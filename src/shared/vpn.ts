@@ -95,6 +95,9 @@ export interface OpenVpnSpec {
   usernameRef?: VpnSecretRef
   passwordRef?: VpnSecretRef
   keyPassphraseRef?: VpnSecretRef
+  /** The inline private key is encrypted, so connecting needs its passphrase.
+   *  Read at import; it is what makes the form offer a passphrase field. */
+  keyEncrypted?: boolean
   staticChallenge?: { text: string; echo: boolean }
   // false => --route-nopull plus explicit routes. Default false: never hijack
   // the default route because a downloaded profile asked us to.
@@ -646,6 +649,9 @@ export interface VpnResult {
 
 export interface VpnStartResult extends VpnResult {
   listeners?: VpnBoundListener[]
+  /** Refused because starting it would prompt and the caller is unattended.
+   *  Not a fault of the tunnel or the host behind it; see `vpnStart`. */
+  needsPerson?: true
 }
 
 // ------------------------------------------------------------- validation
@@ -814,6 +820,34 @@ export interface FrpTokenResult {
   vaultEntryId?: string
 }
 
+export interface OpenVpnCredentialsResult {
+  ok: boolean
+  error?: string
+  errorCode?: VpnErrorCode
+  /** Copy these onto `OpenVpnSpec.usernameRef` / `passwordRef` /
+   *  `keyPassphraseRef`. Each is absent when nothing was stored for it. */
+  usernameRef?: VpnSecretRef
+  passwordRef?: VpnSecretRef
+  keyPassphraseRef?: VpnSecretRef
+  vaultEntryId?: string
+}
+
+/** What the profile form and the connect prompt send to store OpenVPN
+ *  secrets. See services/vpn/openvpnCredentials.ts. */
+export interface OpenVpnCredentialsRequest {
+  profileName: string
+  workspaceId: string
+  /** What was typed. Blank means "not changing this one". */
+  username?: string
+  password?: string
+  keyPassphrase?: string
+  /** What is stored now, for each field left blank — carried into the new
+   *  entry, because the old one may be released. */
+  keep?: { username?: VpnSecretRef; password?: VpnSecretRef; keyPassphrase?: VpnSecretRef }
+  /** Entries to release once the new one is written. Never the config body's. */
+  replaces?: string[]
+}
+
 export interface VpnPublicKeyResult {
   ok: boolean
   error?: string
@@ -862,7 +896,10 @@ export interface VpnPrompt {
   id: string
   profileId: string
   profileName: string
-  kind: 'password' | 'otp' | 'passphrase' | 'username'
+  // `login` asks for username and password together, and is answered with
+  // `encodeVpnLogin` — two prompts in a row for one sign-in was part of the
+  // reported "keeps asking for my credentials".
+  kind: 'password' | 'otp' | 'passphrase' | 'username' | 'login'
   // The engine's own wording, e.g. "Need 'Auth' username/password SC:1,Enter
   // your 6-digit code". Shown verbatim: the server chose it and the user has
   // probably seen it before in another client.
@@ -871,6 +908,23 @@ export interface VpnPrompt {
 }
 
 // ------------------------------------------------------------------ utils
+
+/** A `login` prompt's answer travels as one string, like every other answer,
+ *  so the reply channel and `askUser` keep their shape. */
+export function encodeVpnLogin(username: string, password: string): string {
+  return JSON.stringify({ username, password })
+}
+
+export function decodeVpnLogin(answer: string): { username: string; password: string } | null {
+  try {
+    const v = JSON.parse(answer) as unknown
+    if (!v || typeof v !== 'object') return null
+    const { username, password } = v as Record<string, unknown>
+    return typeof username === 'string' && typeof password === 'string' ? { username, password } : null
+  } catch {
+    return null
+  }
+}
 
 // A WireGuard key is 32 bytes, so base64 is 44 characters and the 43rd is
 // constrained: it encodes only the low nibble of the last byte, shifted left

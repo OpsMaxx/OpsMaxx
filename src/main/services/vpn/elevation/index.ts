@@ -55,6 +55,11 @@ export interface ElevationRequest {
   // waiting on an empty stdin, which is a far worse failure than being told up
   // front to use a file.
   stdin?: string
+  // Which route the elevation took and why, for the profile's log. Windows
+  // fell back from the OpenVPN Interactive Service to a UAC prompt without a
+  // word, so "it asks for administrator rights every time" could not be told
+  // apart from "the service is not installed" without a debugger.
+  log?: (line: string) => void
 }
 
 export interface ElevationExit {

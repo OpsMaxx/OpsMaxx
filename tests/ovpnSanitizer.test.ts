@@ -333,6 +333,12 @@ describe('import warnings', () => {
   it('warns that an encrypted private key needs a passphrase', () => {
     expect(parse('ok-encrypted-key.ovpn').warnings.join(' ')).toContain('passphrase')
   })
+
+  // What makes the profile form offer a passphrase field at all.
+  it('marks the spec when the private key is encrypted, and only then', () => {
+    expect((parse('ok-encrypted-key.ovpn').spec as OpenVpnSpec).keyEncrypted).toBe(true)
+    expect((parse('ok-minimal.ovpn').spec as OpenVpnSpec).keyEncrypted).toBeUndefined()
+  })
 })
 
 describe('files that are not hostile, just unusable', () => {

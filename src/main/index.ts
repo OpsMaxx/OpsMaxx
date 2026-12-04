@@ -308,6 +308,7 @@ import {
 } from './services/inspect'
 import type { InspectStartOptions } from '../shared/inspect'
 import { storeFrpToken } from './services/vpn/frpSetup'
+import { storeOpenVpnCredentials } from './services/vpn/openvpnCredentials'
 import { toVpnResult } from './services/vpn/errors'
 import { preparedSshTarget, withVpnTransportDb } from './services/vpn/transport'
 import { configureDockerDb, listDbContainers } from './services/dockerDb'
@@ -368,6 +369,8 @@ import type { HttpCheck } from '../shared/httpMonitor'
 import type { CredentialShape } from '../shared/credentialShape'
 import type {
   FrpTokenResult,
+  OpenVpnCredentialsRequest,
+  OpenVpnCredentialsResult,
   VpnKeygenResult,
   VpnKind,
   VpnMintResult,
@@ -1533,7 +1536,9 @@ ipcMain.handle(
     spec: HttpRequestSpec
   ): Promise<{ ok: true; status: number; durationMs: number } | { ok: false; error: string }> => {
     const r = await httpRequest(spec, {
-      prepare: (target) => preparedSshTarget(target)
+      prepare: (target) => preparedSshTarget(target),
+      // A check on a timer: it must not raise an OpenVPN prompt nobody asked for.
+      attended: false
     })
     return r.ok
       ? { ok: true, status: r.status, durationMs: r.durationMs }
@@ -5740,6 +5745,16 @@ ipcMain.handle(
     _e,
     req: { profileName: string; workspaceId: string; token: string; replaces?: string }
   ): Promise<FrpTokenResult> => storeFrpToken(req)
+)
+// The OpenVPN username and password the profile form collects, so a profile
+// whose `.ovpn` says `auth-user-pass` stops asking on every connect. Same road
+// as `frpToken`: written to the vault, refs go back.
+ipcMain.handle(
+  'vpn:openvpnCredentials',
+  (
+    _e,
+    req: OpenVpnCredentialsRequest
+  ): Promise<OpenVpnCredentialsResult> => storeOpenVpnCredentials(req)
 )
 ipcMain.handle('vpn:logs', (_e, id: string, limit?: number) => vpnLogs(id, limit))
 // The renderer only. There is deliberately no MCP tool for this: the target is
