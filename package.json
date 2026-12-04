@@ -159,7 +159,8 @@
   "overrides": {
     "@electron/get": "^5.1.0",
     "@azure/msal-node": "^7.1.0",
-    "minimatch@>=9.0.0 <11.0.1": "^11.0.1"
+    "minimatch@>=9.0.0 <11.0.7": "^11.0.7",
+    "tar@>=7.0.0 <8.0.0": "^8.1.2"
   },
   "productName": "OpsMaxx",
   "engines": {
