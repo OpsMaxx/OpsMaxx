@@ -37,9 +37,11 @@ jobs:
             script: dist:linux
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
           cache: npm
@@ -66,7 +68,7 @@ jobs:
       # as "binary-missing" on every tunnel. So this step runs before the
       # build, and the verification step below fails the release rather than
       # shipping an app with no engines.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # Read from the module itself, so the two can never drift apart.
           go-version-file: sidecar/netd/go.mod
@@ -140,7 +142,7 @@ jobs:
       # gain.
       - name: Upload OpenVPN corresponding source
         if: matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openvpn-source
           path: .openvpn-src/*.tar.gz
@@ -594,7 +596,7 @@ jobs:
           }
           exit $bad
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: opsmaxx-${{ matrix.os }}
           # The latest*.yml / beta*.yml entries are the channel manifests
@@ -636,9 +638,11 @@ jobs:
       # all (no other step here needs source, only the download below), and
       # `gh api .../generate-notes` fails with "not a git repository" before
       # release notes can be published.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
           merge-multiple: true
@@ -678,7 +682,7 @@ jobs:
         continue-on-error: true
         env:
           VT_API_KEY: ${{ secrets.VT_API_KEY }}
-        uses: crazy-max/ghaction-virustotal@v5
+        uses: crazy-max/ghaction-virustotal@936d8c5c00afe97d3d9a1af26d017cfdf26800a2 # v5.0.0
         with:
           vt_api_key: ${{ secrets.VT_API_KEY }}
           files: |
@@ -847,7 +851,7 @@ jobs:
       # duplicate draft M") and the appended body never landed. Every release up
       # to and including v0.3.0 shipped with an empty body because of it —
       # downloads table, scan results, install guidance and all.
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         id: gh_release
         with:
           files: artifacts/**
