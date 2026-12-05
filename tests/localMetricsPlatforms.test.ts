@@ -220,6 +220,11 @@ describe('macOS: what the platform has no answer for', () => {
 })
 
 describe('macOS: on this machine', () => {
+  // 60 s, not the default 15. This runs the real DARWIN_METRICS_CMD, which takes
+  // about 7 s on an idle 12-core Mac (two `top` samples, vm_stat, the disk and
+  // service reads), and the full suite runs a dozen test files beside it -- so
+  // it timed out under load while passing every time on its own. The command's
+  // speed is not what this test asserts; its numbers are.
   it.runIf(platform === 'darwin')('agrees with df about how full the disk is', () => {
     const out = execFileSync('sh', ['-c', DARWIN_METRICS_CMD], {
       encoding: 'utf8',
@@ -244,7 +249,7 @@ describe('macOS: on this machine', () => {
     expect(m.cores).toBeGreaterThan(0)
     expect(m.load1).not.toBeNull()
     expect(m.uptime).toBeGreaterThan(0)
-  })
+  }, 60_000)
 })
 
 describe('Windows', () => {
