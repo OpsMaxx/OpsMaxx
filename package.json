@@ -145,7 +145,7 @@
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
     "esbuild": "^0.25.12",
-    "eslint": "^9.39.5",
+    "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "js-yaml": "^4.1.0",
     "jsdom": "^30.0.1",
