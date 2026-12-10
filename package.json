@@ -155,7 +155,7 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.69.0",
     "vite": "^7.3.8",
-    "vitest": "^4.1.12"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "@electron/get": "^5.1.0",
