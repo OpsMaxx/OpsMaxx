@@ -1,10 +1,48 @@
 # GitHub Actions are pinned to full commit SHAs (a tag can be moved to point at
 # different code; a SHA cannot), with the version in a trailing comment. This
 # keeps those pins current: Dependabot opens a pull request that moves the SHA
-# and the comment together. npm and Go are not listed here because security
-# updates for them already arrive as Dependabot alerts.
+# and the comment together.
+#
+# npm and Go are here too, for more than security: a year went by on xterm 5.5
+# while 6.0 shipped fixes, because nothing proposed it. Security alerts only
+# cover what has a CVE. Nothing auto-merges; every PR goes through CI.
+#
+# Every ecosystem waits 14 days before proposing a release: long enough for a
+# compromised or broken release to be noticed and pulled first. The local
+# install guard has already refused one npm release (vite 7.3.7).
 version: 2
 updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    open-pull-requests-limit: 10
+    groups:
+      # Core and addons are released together and must move together.
+      xterm:
+        patterns: ['@xterm/*']
+      codemirror:
+        patterns: ['@codemirror/*', '@lezer/*']
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Electron majors rebuild native modules (node-pty, cpu-features, ssh2),
+      # which can fail without an error. Taken deliberately, not from a bot PR.
+      - dependency-name: electron
+        update-types: ['version-update:semver-major']
+
+  - package-ecosystem: gomod
+    directories: [/sidecar/addyd, /sidecar/netd]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 14
+    groups:
+      go:
+        patterns: ['*']
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

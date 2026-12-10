@@ -232,6 +232,7 @@ export function createTerm(
       // A lost context (driver reset, GPU switch) must not leave a dead canvas.
       webgl.onContextLoss(() => webgl.dispose())
       term.loadAddon(webgl)
+      term.loadAddon(redrawAfterGpuRestart(term, host))
     })
     .catch(() => {
       /* no WebGL here — the DOM renderer still works */
@@ -239,6 +240,51 @@ export function createTerm(
 
   safeFit(fit, host)
   return { term, fit, search }
+}
+
+/**
+ * Terminals with the same font, size and theme share one glyph atlas. When
+ * macOS restarts the GPU process (sleep/wake, display or GPU switch) Chromium
+ * restores the WebGL context but the atlas comes back wiped, and addon-webgl
+ * 0.18 hands the wiped atlas back to every terminal: only glyphs drawn after
+ * the restart appear, so the screen shows a few scattered characters while
+ * the text is still there to select (xterm.js #6257, fixed upstream only in
+ * the 0.20 betas). Rebuilding the atlas redraws it.
+ *
+ * Done again when the window next becomes visible, because Chromium holds a
+ * hidden window's canvases lost until then and a rebuild before that draws
+ * nothing. The events do not bubble, so they are caught on the way down; the
+ * rebuild waits a tick so the addon's own restore handler has run first.
+ */
+export function redrawAfterGpuRestart(
+  term: Pick<Terminal, 'clearTextureAtlas'>,
+  host: HTMLElement
+): { activate(): void; dispose(): void } {
+  let stale = false
+  const rebuild = (): void => {
+    term.clearTextureAtlas()
+    if (document.visibilityState === 'visible') stale = false
+  }
+  const onLost = (): void => {
+    stale = true
+  }
+  const onRestored = (): void => {
+    setTimeout(rebuild, 0)
+  }
+  const onVisible = (): void => {
+    if (stale && document.visibilityState === 'visible') rebuild()
+  }
+  host.addEventListener('webglcontextlost', onLost, true)
+  host.addEventListener('webglcontextrestored', onRestored, true)
+  document.addEventListener('visibilitychange', onVisible)
+  return {
+    activate() {},
+    dispose() {
+      host.removeEventListener('webglcontextlost', onLost, true)
+      host.removeEventListener('webglcontextrestored', onRestored, true)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }
 }
 
 // Clipboard (copy-on-select + paste) and terminal-aware shortcut routing.
