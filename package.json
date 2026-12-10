@@ -111,7 +111,7 @@
     "@xterm/addon-search": "^0.15.0",
     "@xterm/addon-web-links": "^0.11.0",
     "@xterm/addon-webgl": "^0.18.0",
-    "@xterm/xterm": "^5.5.0",
+    "@xterm/xterm": "^6.0.0",
     "clsx": "^2.1.1",
     "cm6-graphql": "0.2.2",
     "electron-updater": "^6.8.9",
