@@ -63,7 +63,25 @@ TARGETS=(
 )
 
 command -v curl >/dev/null 2>&1 || { echo "curl not found" >&2; exit 1; }
-command -v unzip >/dev/null 2>&1 || { echo "unzip not found" >&2; exit 1; }
+# unzip when there is one. The windows-2025 runner image dropped it from Git
+# Bash in 20261207, which failed the 0.66.6 release; Windows' own tar.exe is
+# bsdtar and reads ZIP. Either way the files come out of the archive
+# unmodified, which is all clause 3(a) allows.
+extract_zip() {
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q "$1" -d "$2"
+    return
+  fi
+  local t
+  for t in tar /c/Windows/System32/tar.exe; do
+    if command -v "$t" >/dev/null 2>&1 && "$t" --version 2>/dev/null | grep -q bsdtar; then
+      "$t" -xf "$1" -C "$2"
+      return
+    fi
+  done
+  echo "neither unzip nor a bsdtar that reads ZIP was found" >&2
+  return 1
+}
 
 mkdir -p "$WORK" "$LIC_ROOT"
 
@@ -89,7 +107,7 @@ fi
 EXTRACT="$WORK/extract"
 rm -rf "$EXTRACT"
 mkdir -p "$EXTRACT"
-unzip -q "$ZIP" -d "$EXTRACT"
+extract_zip "$ZIP" "$EXTRACT"
 
 for t in "${TARGETS[@]}"; do
   read -r zipdir nodedir <<<"$t"
