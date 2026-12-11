@@ -663,7 +663,7 @@ function applyRefs(spec: VpnSpec, refs: StagedVpnSecretRefs): VpnSpec {
 function applyWireGuardRefs(spec: WireGuardSpec, refs: StagedVpnSecretRefs): WireGuardSpec {
   return {
     ...spec,
-    privateKeyRef: require(refs.privateKey, 'private key'),
+    privateKeyRef: requireRef(refs.privateKey, 'private key'),
     peers: spec.peers.map((p) => {
       // A peer only gets a preshared-key ref if the file actually carried one;
       // an absent PSK is normal, not a missing credential.
@@ -676,7 +676,7 @@ function applyWireGuardRefs(spec: WireGuardSpec, refs: StagedVpnSecretRefs): Wir
 function applyOpenVpnRefs(spec: OpenVpnSpec, refs: StagedVpnSecretRefs): OpenVpnSpec {
   return {
     ...spec,
-    configRef: require(refs.configBody, 'configuration'),
+    configRef: requireRef(refs.configBody, 'configuration'),
     usernameRef: refs.username,
     passwordRef: refs.password,
     keyPassphraseRef: refs.keyPassphrase
@@ -708,7 +708,7 @@ function applyFrpRefs(spec: FrpSpec, refs: StagedVpnSecretRefs): FrpSpec {
 // A ref the spec cannot work without. Failing here rather than storing a
 // profile with an empty vault id means the error names the missing credential,
 // instead of turning up later as an unexplained failure to start.
-function require(ref: VpnSecretRef | undefined, what: string): VpnSecretRef {
+function requireRef(ref: VpnSecretRef | undefined, what: string): VpnSecretRef {
   if (!ref) throw new VpnError('config-invalid', `The imported profile has no ${what}.`)
   return ref
 }

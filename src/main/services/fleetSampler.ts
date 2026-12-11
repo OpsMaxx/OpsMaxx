@@ -911,7 +911,7 @@ export class FleetSampler {
   private schedule(delayMs: number): void {
     this.stopTimer()
     const gen = this.generation
-    this.timer = (this.deps.setTimer ?? setTimeout)(() => {
+    this.timer = (this.deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms)))(() => {
       this.timer = null
       if (gen !== this.generation) return
       void this.sweep('scheduled')

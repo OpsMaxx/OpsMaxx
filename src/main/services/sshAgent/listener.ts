@@ -181,7 +181,8 @@ function serve(socket: Socket, opts: ListenerOptions, done: () => void): void {
   socket.on('data', (chunk) => {
     let messages: Buffer[]
     try {
-      messages = stream.push(chunk)
+      // Always a Buffer: setEncoding is never called on this socket.
+      messages = stream.push(chunk as Buffer)
     } catch (err) {
       // A peer whose framing we have stopped trusting cannot be resynchronised.
       shut(err instanceof ProtocolError ? err.message : 'bad framing')

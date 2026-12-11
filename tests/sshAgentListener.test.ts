@@ -102,7 +102,7 @@ describe.skipIf(process.platform === 'win32')('the agent over a unix socket', ()
     const reply = new Promise<Buffer>((resolve) => {
       let buf = Buffer.alloc(0)
       sock.on('data', (c) => {
-        buf = Buffer.concat([buf, c])
+        buf = Buffer.concat([buf, c as Buffer])
         if (buf.length >= 4 && buf.length >= 4 + buf.readUInt32BE(0)) resolve(buf.subarray(4))
       })
     })
@@ -126,7 +126,7 @@ describe.skipIf(process.platform === 'win32')('the agent over a unix socket', ()
     const done = new Promise<void>((resolve) => {
       let buf = Buffer.alloc(0)
       sock.on('data', (c) => {
-        buf = Buffer.concat([buf, c])
+        buf = Buffer.concat([buf, c as Buffer])
         for (;;) {
           if (buf.length < 4) break
           const len = buf.readUInt32BE(0)

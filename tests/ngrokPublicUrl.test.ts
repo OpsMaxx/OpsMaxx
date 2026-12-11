@@ -90,10 +90,17 @@ describe('a started ngrok tunnel', () => {
     expect(connected?.stats?.endpoints?.[0]?.publicUrl).toBe(PUBLIC_URL)
   })
 
-  it('subscribes to the sidecar so a dead endpoint reports itself', () => {
+  it('subscribes to the sidecar so a dead endpoint reports itself', async () => {
     // The other half of "it says connected but nothing works": the start call's
     // answer stays true in this process long after it has stopped being true in
     // the world, and a request/response channel cannot carry the correction.
+    // Starts its own tunnel, under its own id since the first one is still
+    // running: Vitest 5 clears mock calls between tests.
+    send.mockResolvedValueOnce({
+      endpoints: [{ name: 'web', url: PUBLIC_URL, proto: 'http', localAddr: '127.0.0.1:3000' }]
+    })
+    const result = await ngrokDriver.start({ ...profile(), id: 'ngrok-2' }, context([]))
+    expect(result.ok).toBe(true)
     expect(onEvent).toHaveBeenCalled()
   })
 })
