@@ -147,7 +147,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "js-yaml": "^4.1.0",
+    "js-yaml": "^5.5.0",
     "jsdom": "^30.0.1",
     "patch-package": "^8.0.1",
     "react": "^19.3.1",
