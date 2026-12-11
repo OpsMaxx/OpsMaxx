@@ -385,41 +385,55 @@ export function ChangeLogPanel({ servers }: { servers: Server[] }): React.JSX.El
   const [reading, setReading] = useState(false)
   // A bridge older than this renderer, which happens under `electron-vite dev`
   // for the rest of a session. Said out loud rather than rendered as an empty
-  // timeline, which would read as "nothing happened".
-  const [unavailable, setUnavailable] = useState(false)
+  // timeline, which would read as "nothing happened". A fact about the bridge,
+  // so it is read off the bridge rather than remembered.
+  const unavailable = typeof bridge()?.read !== 'function'
   // Frozen per read, not read from the clock per row: 200 rows each asking
   // Date.now() render "3 min ago" and "2 min ago" for the same instant.
   const [readAt, setReadAt] = useState(() => Date.now())
 
-  const filter = useMemo<ChangeLogFilter>(() => {
-    const w = WINDOWS.find((x) => x.id === windowId) ?? WINDOWS[1]
-    return {
-      ...(w.ms === null ? {} : { from: Date.now() - w.ms }),
+  const filter = useMemo(
+    () => ({
+      windowMs: (WINDOWS.find((x) => x.id === windowId) ?? WINDOWS[1]).ms,
       ...(actor === 'any' ? {} : { actors: [actor] }),
       ...(kind === 'any' ? {} : { kinds: [kind] }),
       ...(host === '' ? {} : { hosts: [host] })
-    }
-  }, [windowId, actor, kind, host])
+    }),
+    [windowId, actor, kind, host]
+  )
 
-  const read = useCallback(async (): Promise<void> => {
+  // The read alone; whoever starts one has already put `reading` up. The
+  // window's start is taken when the read is made, not when the filter was
+  // chosen, so Refresh an hour later asks for the last 7 days from now.
+  const fetchPage = useCallback((): Promise<void> => {
     const api = bridge()
-    if (typeof api?.read !== 'function') {
-      setUnavailable(true)
-      return
-    }
-    setReading(true)
-    try {
-      setPage(await api.read(filter))
-      setReadAt(Date.now())
-      setUnavailable(false)
-    } finally {
-      setReading(false)
-    }
+    if (typeof api?.read !== 'function') return Promise.resolve()
+    const { windowMs, ...rest } = filter
+    const asked: ChangeLogFilter = { ...(windowMs === null ? {} : { from: Date.now() - windowMs }), ...rest }
+    return Promise.resolve(api.read(asked))
+      .then((p) => {
+        setPage(p)
+        setReadAt(Date.now())
+      })
+      .finally(() => setReading(false))
   }, [filter])
 
+  const read = (): Promise<void> => {
+    if (unavailable) return Promise.resolve()
+    setReading(true)
+    return fetchPage()
+  }
+
+  // A new filter is a new read, and "reading" goes up in the render that asks
+  // for it rather than one frame later from the effect.
+  const [readFor, setReadFor] = useState<typeof filter | null>(null)
+  if (readFor !== filter) {
+    setReadFor(filter)
+    if (!unavailable) setReading(true)
+  }
   useEffect(() => {
-    void read()
-  }, [read])
+    void fetchPage()
+  }, [fetchPage])
 
   const days = useMemo(
     () => (page === null ? [] : groupChangeLog(page.entries, nameOf, readAt, t)),

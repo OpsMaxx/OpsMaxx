@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { COLLECTION_GONE_SERVER_ID, type HttpRequest, type Id, type Route } from '../../../../shared/apiModel'
 import { Modal } from '../common/Modal'
 import { registerHttpHotkeys, useHttp } from '../../store/http'
@@ -55,8 +55,12 @@ export function HttpWorkbench(): React.JSX.Element {
   const [setVariable, setSetVariable] = useState<SetVariableDetail | null>(null)
   const [curlSecrets, setCurlSecrets] = useState<Id | null>(null)
   const t = useT()
+  // Read by the hotkeys at key time; refreshed after each commit rather than
+  // written during render.
   const widthNow = useRef(width)
-  widthNow.current = width
+  useLayoutEffect(() => {
+    widthNow.current = width
+  })
 
   useEffect(() => {
     useHttp.getState().ensureGhost(ws)

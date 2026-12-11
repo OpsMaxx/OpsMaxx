@@ -28,11 +28,18 @@ export function AgentPanel(): React.JSX.Element {
   // keeps working while secured and only goes inert on a full lock.
   const vaultLocked = useVault((s) => s.exists === true && !s.unlocked)
 
-  const refresh = useCallback(async () => {
+  // Chained rather than awaited so each set visibly happens in a callback, once
+  // its answer is in — the same order and timing as before.
+  const refresh = useCallback((): Promise<void> => {
     const bridge = window.opsmaxx?.sshAgent
-    if (!bridge) return
-    setStatus(await bridge.status())
-    setKeys(await bridge.identities())
+    if (!bridge) return Promise.resolve()
+    return bridge
+      .status()
+      .then((s) => {
+        setStatus(s)
+        return bridge.identities()
+      })
+      .then(setKeys)
   }, [])
 
   useEffect(() => {

@@ -20,6 +20,7 @@ import type { Server } from '../../types'
 import { NoteWhy, PanelShell } from './PanelShell'
 import { SweepEmpty } from './SweepEmpty'
 import { useT } from '../../lib/i18n'
+import { useNow } from '../cicd/state'
 
 // The estate inventory — roadmap item C, renderer half.
 //
@@ -106,10 +107,14 @@ function Cell({ row, column }: { row: InventoryRow; column: InventoryColumn }): 
 
 export function InventoryPanel({
   servers,
-  onOpen
+  onOpen,
+  active = true
 }: {
   servers: Server[]
   onOpen?: (serverId: string) => void
+  /** Whether the panel is on screen. FleetMonitor keeps it mounted and hidden,
+   *  and the clock behind the ages stops while it is. */
+  active?: boolean
 }): React.JSX.Element {
   const t = useT()
   const samples = useFleet((s) => s.samples)
@@ -126,11 +131,13 @@ export function InventoryPanel({
   const [hardware, setHardware] = useState(false)
   const [busy, setBusy] = useState(false)
 
-  // `Date.now()` once per render rather than per cell, so the two ages in a row
-  // are quoted against the same instant. Two cells disagreeing by a
-  // millisecond is invisible; two cells disagreeing about which is older is not.
+  // One instant for the whole table rather than a clock read per cell, so the
+  // two ages in a row are quoted against the same instant. Two cells
+  // disagreeing by a millisecond is invisible; two cells disagreeing about
+  // which is older is not. A minute clock rather than a read of the time while
+  // rendering, so the ages also move on between sweeps.
+  const now = useNow(60_000, active)
   const rows = useMemo(() => {
-    const now = Date.now()
     return servers.map((s) => {
       const f = facts[s.id]
       return buildRow(
@@ -149,7 +156,7 @@ export function InventoryPanel({
         now
       )
     })
-  }, [servers, facts, samples])
+  }, [servers, facts, samples, now])
 
   const sorted = useMemo(() => sortRows(rows, sort.column, sort.direction), [rows, sort])
   const summary = useMemo(() => summarise(rows), [rows])

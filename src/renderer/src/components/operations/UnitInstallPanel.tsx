@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { ServerCog } from 'lucide-react'
 import { clsx } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -53,13 +53,13 @@ export function UnitInstallPanel({ servers }: { servers: Server[] }): React.JSX.
 
   // A jump names the server and nothing else. There is no draft to carry: the
   // pointer was pressed on a list of what a host already supervises, which says
-  // nothing about the unit somebody is about to write.
-  useEffect(() => {
-    if (!jump || jump.kind !== 'unit-install' || jump.nonce === honoured) return
+  // nothing about the unit somebody is about to write. Taken during render, so
+  // no frame shows the last result against the newly named server.
+  if (jump && jump.kind === 'unit-install' && jump.nonce !== honoured) {
     setHonoured(jump.nonce)
     setServerId(jump.serverId)
     setResult(null)
-  }, [jump, honoured])
+  }
 
   const target = servers.find((s) => s.id === serverId) ?? null
   const check = checkUnitDraft(draft)

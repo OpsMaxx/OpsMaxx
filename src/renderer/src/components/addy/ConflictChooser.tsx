@@ -82,12 +82,17 @@ export function ConflictChooser(): React.JSX.Element | null {
   // Kept as it was when the read fails. `conflicts()` reaches the relay, and a
   // relay that is down for a minute is not a reason to close a dialog somebody
   // is reading.
-  const refresh = async (): Promise<void> => {
-    const list = await window.opsmaxx?.addy.conflicts().catch(() => undefined)
-    if (list === undefined) return
-    setConflicts(list)
-    pruneDeferred(list.map((c) => c.id))
-  }
+  // A promise chain rather than an async function, so that calling it from an
+  // effect plainly sets nothing before the read comes back.
+  const refresh = (): Promise<void> =>
+    (window.opsmaxx?.addy.conflicts() ?? Promise.resolve(undefined)).then(
+      (list) => {
+        if (list === undefined) return
+        setConflicts(list)
+        pruneDeferred(list.map((c) => c.id))
+      },
+      () => undefined
+    )
   /** Why the last button press did not work. It used to fail silently. */
   const [actError, setActError] = useState<string | null>(null)
   /** The master password the set-aside vault was made with. Held only while
@@ -162,9 +167,16 @@ export function ConflictChooser(): React.JSX.Element | null {
     const before = document.activeElement as HTMLElement | null
     return () => before?.focus?.()
   }, [open])
+  // A different conflict starts with no error and no password from the last
+  // one. Reset during render so neither is painted against the new conflict.
+  const [shownId, setShownId] = useState(currentId)
+  if (shownId !== currentId) {
+    setShownId(currentId)
+    setActError(null)
+    setOtherPassword('')
+  }
   useEffect(() => {
     if (currentId === undefined) return undefined
-    setActError(null)
     later.current?.focus()
     const onTab = (e: KeyboardEvent): void => {
       if (e.key !== 'Tab' || !dialog.current) return
@@ -185,8 +197,6 @@ export function ConflictChooser(): React.JSX.Element | null {
     document.addEventListener('keydown', onTab)
     return () => document.removeEventListener('keydown', onTab)
   }, [currentId])
-
-  useEffect(() => setOtherPassword(''), [currentId])
 
   if (!current) return null
 

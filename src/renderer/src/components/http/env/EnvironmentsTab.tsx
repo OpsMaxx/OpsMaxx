@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Copy, Globe, Pencil, Plus, Trash2, TriangleAlert } from 'lucide-react'
 import { newId, type Environment, type HostColor, type Id } from '../../../../../shared/apiModel'
 import { globalsReviewKey, useApi } from '../../../store/api'
@@ -67,14 +67,16 @@ export function EnvironmentsTab({ tabId }: EnvironmentsTabProps): React.JSX.Elem
   const [selected, setSelected] = useState<string>(() => firstPending() ?? GLOBALS)
   // Coming to this tab with a review pending (the send refusal's fix opens it)
   // shows what is held, rather than wherever the tab was left.
+  // Only when the tab comes into view, and decided while rendering it so the
+  // old selection is never painted first. Mounting in view is covered by the
+  // initial state above.
   const shown = useHttp((s) => s.activeTab[ws] === tabId)
-  useEffect(() => {
-    if (!shown) return
-    const next = firstPending()
+  const [wasShown, setWasShown] = useState(shown)
+  if (shown !== wasShown) {
+    setWasShown(shown)
+    const next = shown ? firstPending() : null
     if (next) setSelected(next)
-    // Only when the tab comes into view.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shown])
+  }
   const [deleting, setDeleting] = useState<Environment | null>(null)
   const nameInput = useRef<HTMLInputElement>(null)
   const env = envs.find((e) => e.id === selected)

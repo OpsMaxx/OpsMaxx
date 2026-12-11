@@ -166,7 +166,9 @@ function StateView({ tabId, r }: { tabId: Id; r: Exclude<ResponseState, { status
 
 function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponseOk; sent: SentView }): React.JSX.Element {
   const [tab, setTab] = useState<ResponseTab>('body')
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // The entries are built when the menu opens, not on every render: they read
+  // the editor's selection, which only an event may read.
+  const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
   const [narrow, setNarrow] = useState(false)
   const editorRef = useRef<EditorView>(null)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -197,7 +199,7 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
     const path = await window.opsmaxx.http.saveResponse(suggestedFileName(sent.url, contentType), response.body)
     if (path) push(t('http.urlBar.savedTo', { path }), 'ok')
   }
-  const withView = (fn: (v: EditorView) => unknown) => (): void => {
+  const inView = (fn: (v: EditorView) => unknown): void => {
     if (editorRef.current) fn(editorRef.current)
   }
   const selection = (): string => {
@@ -224,15 +226,16 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
       },
       {
         label: t('http.responsePane.selectAll'),
-        onClick: withView((v) => {
-          v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } })
-          v.focus()
-        })
+        onClick: () =>
+          inView((v) => {
+            v.dispatch({ selection: { anchor: 0, head: v.state.doc.length } })
+            v.focus()
+          })
       },
-      { label: t('http.responsePane.find'), shortcut: `${mod()}F`, onClick: withView(openSearchPanel) },
+      { label: t('http.responsePane.find'), shortcut: `${mod()}F`, onClick: () => inView(openSearchPanel) },
       { label: t('http.responsePane.wrapLines'), checked: wrap, onClick: () => setPrefs({ wrap: !wrap }) },
-      { label: t('http.responsePane.foldAll'), onClick: withView(foldAll) },
-      { label: t('http.responsePane.unfoldAll'), onClick: withView(unfoldAll) },
+      { label: t('http.responsePane.foldAll'), onClick: () => inView(foldAll) },
+      { label: t('http.responsePane.unfoldAll'), onClick: () => inView(unfoldAll) },
       { label: '', separator: true },
       {
         label: t('http.responsePane.copyValue'),
@@ -263,7 +266,7 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
           className="btn ghost sm"
           aria-label={t('http.responsePane.findKey', { key: `${mod()}F` })}
           title={t('http.responsePane.findKey', { key: `${mod()}F` })}
-          onClick={withView(openSearchPanel)}
+          onClick={() => inView(openSearchPanel)}
         >
           <Search size={14} />
         </button>
@@ -302,7 +305,7 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
           title={t('http.responsePane.moreActions')}
           onClick={(e) => {
             const rect = e.currentTarget.getBoundingClientRect()
-            setMenu({ x: rect.left, y: rect.bottom })
+            setMenu({ x: rect.left, y: rect.bottom, entries: bodyMenu() })
           }}
         >
           <MoreHorizontal size={14} />
@@ -338,13 +341,13 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
         onContextMenu={(e) => {
           if (tab !== 'body') return
           e.preventDefault()
-          setMenu({ x: e.clientX, y: e.clientY })
+          setMenu({ x: e.clientX, y: e.clientY, entries: bodyMenu() })
         }}
         onKeyDown={(e) => {
           if (tab === 'body' && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
             e.preventDefault()
             const rect = e.currentTarget.getBoundingClientRect()
-            setMenu({ x: rect.left + 24, y: rect.top + 24 })
+            setMenu({ x: rect.left + 24, y: rect.top + 24, entries: bodyMenu() })
           }
         }}
       >
@@ -363,7 +366,7 @@ function DoneView({ tabId, response, sent }: { tabId: Id; response: HttpResponse
         )}
         {tab === 'timeline' && <TimelineView sent={sent} response={response} />}
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} entries={bodyMenu()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={() => setMenu(null)} />}
     </div>
   )
 }

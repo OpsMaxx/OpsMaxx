@@ -79,7 +79,8 @@ describe('the pairing panel is not a dead end and the link is consumed', () => {
     expect(watch, 'a refused link is not surfaced').toContain('onLinkRefused')
     expect(watch, 'a link held by main is never taken').toContain('takeLink()')
     // It fills the field. It must not join.
-    const effect = panel.slice(panel.indexOf('if (!linkedTicket) return'))
+    // Anchored on the render-time fill, which is where the link lands now.
+    const effect = panel.slice(panel.indexOf('if (linkedTicket !== filledTicket)'))
     expect(effect.length, 'the parser is wrong, not the code').toBeGreaterThan(100)
     expect(effect.slice(0, 300), 'the link handler joins by itself').not.toMatch(/join\(|joinPairing\(/)
   })

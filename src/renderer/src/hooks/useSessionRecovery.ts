@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { classifyConnectionError, faultAdvice } from '../lib/connectionError'
 
 // Carrying a terminal across a reboot.
@@ -128,25 +128,34 @@ const IDLE: RecoveryState = { active: false, attempt: 0, nextInSec: 0, exhausted
  * Reconnect on a backoff after an eligible drop, until it works or the budget
  * is spent.
  *
- * `dead` is why the session ended, or null while it is alive; `online` is the
- * session reaching `ready`, which is the only unambiguous success signal — a
- * failed attempt is `dead` going from null back to a string, and without a
- * separate success edge the two are indistinguishable.
+ * The session TELLS this hook what happened: `sessionDied(reason)` when it ends
+ * or an attempt fails, `sessionReady()` when it reaches `ready`. Those are
+ * called from the transport's own callbacks, where the event happens. This used
+ * to watch a `dead` string change instead, which could not tell an ending from
+ * any other way `dead` gets a value: a restored tab starts with one ("not
+ * connected yet"), and that read as a drop worth retrying, so a dormant tab
+ * dialled its server two seconds after launch.
+ *
+ * `ready` is the only unambiguous success signal. A failed attempt is a second
+ * `sessionDied`; without a separate success call the two are indistinguishable.
  *
  * `dial` must be the RAW reconnect. The wrapper a user's Reconnect button goes
  * through cancels this run first, and handing that one back to the loop would
  * make every scheduled attempt cancel itself.
  */
 export function useSessionRecovery(
-  dead: string | null,
-  online: boolean,
   dial: () => void,
   serverId?: string
-): { recovery: RecoveryState; cancelRecovery: () => void } {
+): {
+  recovery: RecoveryState
+  cancelRecovery: () => void
+  sessionDied: (reason: string) => void
+  sessionReady: () => void
+} {
   const [recovery, setRecovery] = useState<RecoveryState>(IDLE)
   // The run itself is mutable bookkeeping rather than state: it changes inside
   // timer callbacks that must see the current value, not the one captured when
-  // the effect that armed them ran.
+  // the callback that armed them ran.
   const run = useRef<{ deadline: number; attempt: number; awaiting: boolean } | null>(null)
   // Set by a cancel, a manual Reconnect and an exhausted budget alike. It is
   // what stops a new run arming behind the user's back after they have taken
@@ -157,9 +166,11 @@ export function useSessionRecovery(
   // Read through refs so the scheduled attempt uses the current transport
   // without every reschedule depending on the identity of a callback.
   const dialRef = useRef(dial)
-  dialRef.current = dial
   const serverRef = useRef(serverId)
-  serverRef.current = serverId
+  useLayoutEffect(() => {
+    dialRef.current = dial
+    serverRef.current = serverId
+  })
 
   const clearTimers = useCallback(() => {
     if (timer.current) clearTimeout(timer.current)
@@ -180,78 +191,76 @@ export function useSessionRecovery(
 
   // A session that came up is the end of the run, and the only thing that lets
   // a later drop arm a new one.
-  useEffect(() => {
-    if (!online) return
+  const sessionReady = useCallback(() => {
     clearTimers()
     run.current = null
     stopped.current = false
     setRecovery(IDLE)
-  }, [online, clearTimers])
+  }, [clearTimers])
 
-  useEffect(() => {
-    if (!dead) return
-    const current = run.current
+  const sessionDied = useCallback(
+    (reason: string) => {
+      const current = run.current
 
-    // `awaiting` distinguishes the two ways `dead` can become a string: an
-    // attempt this loop made coming back failed, or a session ended on its own.
-    if (current?.awaiting) {
-      current.awaiting = false
-      if (!shouldAutoRecover(dead)) {
-        // An attempt that failed for a reason retrying cannot fix — the host
-        // came back with a different key, or the credential is gone. Stop and
-        // let the ordinary card say so.
+      // `awaiting` distinguishes the two kinds of ending: an attempt this loop
+      // made coming back failed, or a session ended on its own.
+      if (current?.awaiting) {
+        current.awaiting = false
+        if (!shouldAutoRecover(reason)) {
+          // An attempt that failed for a reason retrying cannot fix — the host
+          // came back with a different key, or the credential is gone. Stop and
+          // let the ordinary card say so.
+          clearTimers()
+          run.current = null
+          stopped.current = true
+          setRecovery(IDLE)
+          return
+        }
+      } else {
+        if (stopped.current) return
+        // A countdown is already running. One session can report its ending
+        // twice — a status error and the connect promise rejecting describe the
+        // same failure — and treating the second as a fresh ending would
+        // restart the schedule and push the deadline out with it.
+        if (timer.current) return
+        if (!shouldAutoRecover(reason)) return
+        run.current = { deadline: Date.now() + RECOVERY_BUDGET_MS, attempt: 0, awaiting: false }
+      }
+
+      const active = run.current
+      if (!active) return
+      const attempt = active.attempt + 1
+      const delay = recoveryDelay(attempt)
+      if (Date.now() + delay > active.deadline) {
         clearTimers()
         run.current = null
         stopped.current = true
-        setRecovery(IDLE)
+        setRecovery({ active: false, attempt: active.attempt, nextInSec: 0, exhausted: true })
         return
       }
-    } else {
-      if (stopped.current) return
-      // A countdown is already running. One session can set `dead` twice — a
-      // status error and the connect promise rejecting describe the same
-      // failure — and treating the second as a fresh ending would restart the
-      // schedule and push the deadline out with it.
-      if (timer.current) return
-      if (!shouldAutoRecover(dead)) return
-      run.current = { deadline: Date.now() + RECOVERY_BUDGET_MS, attempt: 0, awaiting: false }
-    }
 
-    const active = run.current
-    if (!active) return
-    const attempt = active.attempt + 1
-    const delay = recoveryDelay(attempt)
-    if (Date.now() + delay > active.deadline) {
+      active.attempt = attempt
+      setRecovery({ active: true, attempt, nextInSec: Math.ceil(delay / 1000), exhausted: false })
       clearTimers()
-      run.current = null
-      stopped.current = true
-      setRecovery({ active: false, attempt: active.attempt, nextInSec: 0, exhausted: true })
-      return
-    }
+      ticker.current = setInterval(() => {
+        setRecovery((s) => (s.nextInSec > 0 ? { ...s, nextInSec: s.nextInSec - 1 } : s))
+      }, 1_000)
+      timer.current = setTimeout(() => {
+        clearTimers()
+        const live = run.current
+        if (!live) return
+        live.awaiting = true
+        setRecovery((s) => ({ ...s, nextInSec: 0 }))
+        // Evict first, then dial. The order is the point: a reconnect handed the
+        // socket the reboot killed fails in a way that looks like the server is
+        // still down.
+        void evictPooledConnection(serverRef.current).finally(() => {
+          if (run.current?.awaiting) dialRef.current()
+        })
+      }, delay)
+    },
+    [clearTimers]
+  )
 
-    active.attempt = attempt
-    setRecovery({ active: true, attempt, nextInSec: Math.ceil(delay / 1000), exhausted: false })
-    clearTimers()
-    ticker.current = setInterval(() => {
-      setRecovery((s) => (s.nextInSec > 0 ? { ...s, nextInSec: s.nextInSec - 1 } : s))
-    }, 1_000)
-    timer.current = setTimeout(() => {
-      clearTimers()
-      const live = run.current
-      if (!live) return
-      live.awaiting = true
-      setRecovery((s) => ({ ...s, nextInSec: 0 }))
-      // Evict first, then dial. The order is the point: a reconnect handed the
-      // socket the reboot killed fails in a way that looks like the server is
-      // still down.
-      void evictPooledConnection(serverRef.current).finally(() => {
-        if (run.current?.awaiting) dialRef.current()
-      })
-    }, delay)
-    // `dead` is the whole trigger; everything else is read through a ref
-    // precisely so a re-render cannot restart a scheduled attempt.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dead])
-
-  return { recovery, cancelRecovery }
+  return { recovery, cancelRecovery, sessionDied, sessionReady }
 }

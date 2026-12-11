@@ -61,8 +61,9 @@ describe('openServiceJob', () => {
   // intention.
   it('fills the form and runs nothing', () => {
     const panel = code('../src/renderer/src/components/monitor/JobsPanel.tsx')
-    const effect = panel.slice(panel.indexOf('if (!jump || jump.nonce === lastJump.current) return'))
-    const body = effect.slice(0, effect.indexOf('}, [jump])'))
+    // Applied during render now, not in an effect; the block ends at its brace.
+    const effect = panel.slice(panel.indexOf('if (jump && jump.nonce !== lastJump) {'))
+    const body = effect.slice(0, effect.indexOf('\n  }\n'))
     expect(body).toContain('setUnit(jump.unit)')
     // Nothing in the jump handler plans, confirms or launches.
     for (const forbidden of ['planJob', 'launch', 'confirm', 'run(']) {

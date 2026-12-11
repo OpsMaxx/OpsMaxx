@@ -95,9 +95,18 @@ function useProvenance(request: ApprovalRequest): Provenance {
 
   const [p, setP] = useState<Provenance>(initial)
 
+  // A new request resets to what it carries, during render: reset inside the
+  // effect, the first paint of a new request showed the previous one's
+  // provenance.
+  const resetKey = [request.id, request.sessionId, knownStart, knownActions, request.sessionGroupName] as const
+  const [seenKey, setSeenKey] = useState(resetKey)
+  if (resetKey.some((v, i) => v !== seenKey[i])) {
+    setSeenKey(resetKey)
+    setP(initial())
+  }
+
   useEffect(() => {
     let live = true
-    setP(initial())
 
     if (knownStart === null) {
       void window.opsmaxx?.aiMcp
@@ -136,7 +145,6 @@ function useProvenance(request: ApprovalRequest): Provenance {
     return () => {
       live = false
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.id, request.sessionId, knownStart, knownActions, request.sessionGroupName])
 
   return p

@@ -393,39 +393,50 @@ export function LogPane({
   const [following, setFollowing] = useState(false)
   const cursor = useRef<string | undefined>(undefined)
 
+  // A promise chain rather than an async function, so that the effect below
+  // that calls it sets nothing before the log is back. With no bridge there is
+  // nothing to read, and the error says so: see `shownError`.
   const read = useCallback(
-    async (resume: boolean): Promise<void> => {
-      if (!bridge) {
-        setError(tNow('cicd.log.noBridge'))
-        return
-      }
-      try {
-        const next = await bridge.getLog(
-          connectionId,
-          pipelineRef,
-          run.id,
-          stepName,
-          resume ? cursor.current : undefined
+    (resume: boolean): Promise<void> => {
+      if (!bridge) return Promise.resolve()
+      return Promise.resolve()
+        .then(() =>
+          bridge.getLog(connectionId, pipelineRef, run.id, stepName, resume ? cursor.current : undefined)
         )
-        setError(null)
-        setChunk(next)
-        cursor.current = next.cursor
-        // `live` is a real incremental tail and appends; `reread` hands back
-        // the whole trace every time and must replace, or the pane shows the
-        // same output five times over.
-        setText((prev) => (resume && next.mode === 'live' ? prev + next.text : next.text))
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      }
+        .then(
+          (next) => {
+            setError(null)
+            setChunk(next)
+            cursor.current = next.cursor
+            // `live` is a real incremental tail and appends; `reread` hands
+            // back the whole trace every time and must replace, or the pane
+            // shows the same output five times over.
+            setText((prev) => (resume && next.mode === 'live' ? prev + next.text : next.text))
+          },
+          (e: unknown) => setError(e instanceof Error ? e.message : String(e))
+        )
     },
     [bridge, connectionId, pipelineRef, run.id, stepName]
   )
+  const shownError = bridge ? error : tNow('cicd.log.noBridge')
 
-  // A step change is a different log, not more of the same one.
-  useEffect(() => {
-    cursor.current = undefined
+  // A step change is a different log, not more of the same one. The pane is
+  // emptied during render, so the old step's output is never drawn under the
+  // new step's name.
+  const [logOf, setLogOf] = useState({ bridge, connectionId, pipelineRef, runId: run.id, stepName })
+  if (
+    logOf.bridge !== bridge ||
+    logOf.connectionId !== connectionId ||
+    logOf.pipelineRef !== pipelineRef ||
+    logOf.runId !== run.id ||
+    logOf.stepName !== stepName
+  ) {
+    setLogOf({ bridge, connectionId, pipelineRef, runId: run.id, stepName })
     setText('')
     setChunk(null)
+  }
+  useEffect(() => {
+    cursor.current = undefined
     void read(false)
   }, [read])
 
@@ -463,7 +474,7 @@ export function LogPane({
 
       {cannotFollow !== undefined && <div className="ui-note cicd-pane-note">{cannotFollow}</div>}
 
-      {error !== null && <div className="panel-note is-alarm">{error}</div>}
+      {shownError !== null && <div className="panel-note is-alarm">{shownError}</div>}
 
       {mode === 'pending' ? (
         <div className="cicd-log-body">

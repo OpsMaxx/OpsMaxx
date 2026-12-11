@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Wrench } from 'lucide-react'
 import { clsx } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -148,14 +148,12 @@ export function OperationsView({
 
   // A jump into a sub-tab. The panels honour the jump's payload themselves —
   // this only makes the one being filled in the one on screen, which is the
-  // half a panel cannot do for itself.
-  useEffect(() => {
-    if (!jump || jump.nonce === honoured) return
-    if (jump.kind === 'cron-edit') setJobsSub('schedule')
-    else if (jump.kind === 'unit-install') setJobsSub('install')
-    else return
+  // half a panel cannot do for itself. During render, so the panel being
+  // filled in is the one on the very frame it fills in.
+  if (jump && jump.nonce !== honoured && (jump.kind === 'cron-edit' || jump.kind === 'unit-install')) {
+    setJobsSub(jump.kind === 'cron-edit' ? 'schedule' : 'install')
     setHonoured(jump.nonce)
-  }, [jump, honoured])
+  }
 
   const enabled = useMemo<ModuleDef[]>(
     () => modulesOnSurface('operate').filter((m) => moduleEnabled(modules, m.id)),

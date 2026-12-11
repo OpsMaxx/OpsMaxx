@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useApp } from './store/app'
 import { RevokedScreen } from './components/addy/RevokedScreen'
 import { AgentApprovalWatcher } from './components/sshAgent/AgentApprovalWatcher'
@@ -82,8 +82,9 @@ function MainArea(): React.JSX.Element {
   // Not mounted until first visited: the HTTP client is one of the largest
   // things in the renderer, and someone who never opens it should not pay to
   // build it.
-  const httpVisited = useRef(false)
-  if (onHttp) httpVisited.current = true
+  // State, not a ref: it decides what renders, and a ref React cannot see change.
+  const [httpVisited, setHttpVisited] = useState(onHttp)
+  if (onHttp && !httpVisited) setHttpVisited(true)
   // The monitor tree is the third exception, and it earns it the most.
   //
   // It is not one screen. Docker, Kubernetes, CI/CD and local processes are
@@ -104,15 +105,15 @@ function MainArea(): React.JSX.Element {
   // what this keeps alive — that lives in FleetWatcher at the app root and has
   // always run whatever is on screen.
   const onMonitor = activity === 'monitor'
-  const monitorVisited = useRef(false)
-  if (onMonitor) monitorVisited.current = true
+  const [monitorVisited, setMonitorVisited] = useState(onMonitor)
+  if (onMonitor && !monitorVisited) setMonitorVisited(true)
 
   return (
     <>
       <div className={clsx('main-host', !onConnections && 'hidden')} aria-hidden={!onConnections}>
         <WorkspacePanel />
       </div>
-      {monitorVisited.current && <FleetMonitor hidden={!onMonitor} />}
+      {monitorVisited && <FleetMonitor hidden={!onMonitor} />}
       {activity === 'databases' && <DatabaseWorkspace />}
       {/* One view, three tabs: SSH tunnels, VPN and frp reverse proxies. They
           are all "make a remote thing reachable from here", and splitting them
@@ -120,7 +121,7 @@ function MainArea(): React.JSX.Element {
           holds the thing they set up yesterday — so TunnelsView keeps them
           behind a single icon and switches between them in place. */}
       {activity === 'tunnels' && <TunnelsView />}
-      {httpVisited.current && (
+      {httpVisited && (
         <div className={clsx('main-host', !onHttp && 'hidden')} aria-hidden={!onHttp}>
           <HttpWorkbench />
         </div>
@@ -143,15 +144,14 @@ export default function App(): React.JSX.Element {
    * many milliseconds the IPC round trip takes, on precisely the machine that
    * is not supposed to see them again.
    */
-  const [revocation, setRevocation] = useState<AddyRevocation | null | undefined>(undefined)
+  // No bridge at all (a build without one, or a test harness) is not a
+  // revocation. Failing towards blocked here would brick every such build.
+  const [revocation, setRevocation] = useState<AddyRevocation | null | undefined>(() =>
+    window.opsmaxx?.addy ? undefined : null
+  )
   useEffect(() => {
     const bridge = window.opsmaxx?.addy
-    // No bridge at all (a build without one, or a test harness) is not a
-    // revocation. Failing towards blocked here would brick every such build.
-    if (!bridge) {
-      setRevocation(null)
-      return
-    }
+    if (!bridge) return
     // And listen, because a device can be removed while this window is open:
     // main wipes it there and then, and without this the app carries on
     // looking normal over a deleted estate until somebody relaunches — which

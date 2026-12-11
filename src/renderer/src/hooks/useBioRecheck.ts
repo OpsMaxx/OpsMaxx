@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { useVault } from '../store/vault'
 
 /**
@@ -22,7 +22,10 @@ export function useBioRecheck(active: boolean, onBack: () => void): void {
   const blocked = useVault((s) => s.bioEnabled && !s.bioAvailable)
   const wasBlocked = useRef(false)
   const back = useRef(onBack)
-  back.current = onBack
+  // Refreshed before the effect below can call it, but outside render.
+  useLayoutEffect(() => {
+    back.current = onBack
+  })
 
   useEffect(() => {
     if (!active) {

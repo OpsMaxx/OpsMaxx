@@ -94,7 +94,10 @@ export function UrlBar({ tabId, ghost }: UrlBarProps): React.JSX.Element | null 
   const [rowRef, width] = useWidth<HTMLDivElement>()
   // Unmeasured (0) is not narrow: lay out in full until the row reports a width.
   const layout = urlRowLayout(width || Number.POSITIVE_INFINITY, { tls })
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // The entries are built when the menu opens, not on every render: they hold
+  // the editor view and the selection as they were at that moment, which only
+  // an event may read.
+  const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
   const t = useT()
 
   useEffect(() => {
@@ -227,13 +230,13 @@ export function UrlBar({ tabId, ghost }: UrlBarProps): React.JSX.Element | null 
       onContextMenu={(e) => {
         if (!(e.target as HTMLElement).closest('.hc-url')) return
         e.preventDefault()
-        setMenu({ x: e.clientX, y: e.clientY })
+        setMenu({ x: e.clientX, y: e.clientY, entries: urlMenu() })
       }}
       onKeyDown={(e) => {
         if ((e.target as HTMLElement).closest('.hc-url') && (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10'))) {
           e.preventDefault()
           const r = (e.target as HTMLElement).getBoundingClientRect()
-          setMenu({ x: r.left, y: r.bottom })
+          setMenu({ x: r.left, y: r.bottom, entries: urlMenu() })
         }
       }}
     >
@@ -283,7 +286,7 @@ export function UrlBar({ tabId, ghost }: UrlBarProps): React.JSX.Element | null 
           ]}
         />
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} entries={urlMenu()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={() => setMenu(null)} />}
     </div>
   )
 }

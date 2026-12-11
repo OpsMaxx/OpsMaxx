@@ -123,10 +123,13 @@ export function BackupDestinations(): React.JSX.Element {
   const [dumpChoice, setDumpChoice] = useState<Record<string, string>>({})
   const [dumpResult, setDumpResult] = useState<Record<string, string>>({})
 
-  const load = useCallback(async (): Promise<void> => {
-    const f = await window.opsmaxx?.backup.destinations?.()
-    if (f) setFile(f)
-  }, [])
+  const load = useCallback(
+    (): Promise<void> =>
+      Promise.resolve(window.opsmaxx?.backup.destinations?.()).then((f) => {
+        if (f) setFile(f)
+      }),
+    []
+  )
 
   useEffect(() => {
     void load()

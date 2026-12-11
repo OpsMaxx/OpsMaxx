@@ -72,7 +72,6 @@ export function TerminalSearch({
     if (!addon) return
     if (!term) {
       addon.clearDecorations()
-      setResult(null)
       return
     }
     addon.findNext(term, options)
@@ -91,7 +90,12 @@ export function TerminalSearch({
         className="input"
         placeholder={t('terminal.search.placeholder')}
         value={term}
-        onChange={(e) => setTerm(e.target.value)}
+        onChange={(e) => {
+          setTerm(e.target.value)
+          // Emptying the field forgets the last count, so the next search
+          // shows "…" until the addon reports rather than a stale total.
+          if (!e.target.value) setResult(null)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') find(e.shiftKey ? -1 : 1)
           if (e.key === 'Escape') close()

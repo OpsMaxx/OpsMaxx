@@ -176,6 +176,13 @@ function SourceStatus({ sources }: { sources?: CronSourceReport[] }): React.JSX.
   )
 }
 
+/** The verdict as of the moment the answer arrived. Out here because the
+ *  compiler cannot tell that the click handler calling this is not render, and
+ *  reads a clock inside the component as an impure render. */
+function timerHealthAsOfNow(res: Omit<Parameters<typeof timerHealth>[0], 'nowMs'>): ReturnType<typeof timerHealth> {
+  return timerHealth({ ...res, nowMs: Date.now() })
+}
+
 export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element {
   const t = useT()
   const [rows, setRows] = useState<HostCron[] | null>(null)
@@ -242,7 +249,7 @@ export function CronPanel({ servers }: { servers: Server[] }): React.JSX.Element
         setTimerHealthState({ key, error: res.error })
         return
       }
-      setTimerHealthState({ key, health: timerHealth({ ...res, nowMs: Date.now() }) })
+      setTimerHealthState({ key, health: timerHealthAsOfNow(res) })
     } catch (e) {
       setTimerHealthState({ key, error: e instanceof Error ? e.message : String(e) })
     } finally {

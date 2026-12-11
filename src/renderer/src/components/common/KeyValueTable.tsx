@@ -224,6 +224,26 @@ export function KeyValueTable(props: KeyValueTableProps): React.JSX.Element {
     else create({ [cell]: next })
   }
 
+  // Row keys are handled once on the body rather than per row: a handler built
+  // inside renderRow reaches the focus refs from a function render calls.
+  const onRowKeyDown = (e: React.KeyboardEvent<HTMLTableSectionElement>): void => {
+    const tr = Array.from(e.currentTarget.children).find((c) => c.contains(e.target as Node)) as HTMLElement | undefined
+    const row = rows.find((r) => r.id === tr?.dataset.row)
+    // A key an editor inside the row already handled (CodeMirror's own
+    // Mod-Backspace or Alt-Arrow) is the editor's, not the row's.
+    if (!tr || !row || e.defaultPrevented) return
+    if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
+      e.preventDefault()
+      openAt(tr, rowMenu(row))
+    } else if (e.key === 'Backspace' && (e.metaKey || e.ctrlKey) && !readOnly) {
+      e.preventDefault()
+      remove(row.id)
+    } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !readOnly) {
+      e.preventDefault()
+      move(row.id, e.key === 'ArrowUp' ? -1 : 1)
+    }
+  }
+
   const keyLabel = t(KEY_LABEL[kind].label)
   const renderRow = (row: Row | null, index: number): ReactNode => {
     const id = row?.id ?? pendingId
@@ -240,21 +260,6 @@ export function KeyValueTable(props: KeyValueTableProps): React.JSX.Element {
           if (!row) return
           e.preventDefault()
           setMenu({ x: e.clientX, y: e.clientY, entries: rowMenu(row) })
-        }}
-        onKeyDown={(e) => {
-          // A key an editor inside the row already handled (CodeMirror's own
-          // Mod-Backspace or Alt-Arrow) is the editor's, not the row's.
-          if (!row || e.defaultPrevented) return
-          if ((e.key === 'F10' && e.shiftKey) || e.key === 'ContextMenu') {
-            e.preventDefault()
-            openAt(e.currentTarget, rowMenu(row))
-          } else if (e.key === 'Backspace' && (e.metaKey || e.ctrlKey) && !readOnly) {
-            e.preventDefault()
-            remove(row.id)
-          } else if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !readOnly) {
-            e.preventDefault()
-            move(row.id, e.key === 'ArrowUp' ? -1 : 1)
-          }
         }}
       >
         <td className="hc-kv-check">
@@ -395,7 +400,7 @@ export function KeyValueTable(props: KeyValueTableProps): React.JSX.Element {
               </th>
             </tr>
           </thead>
-          <tbody ref={body}>
+          <tbody ref={body} onKeyDown={onRowKeyDown}>
             {/* One array, so the trailing row keeps its node when it becomes a real row. */}
             {[...rows.map((r, i) => renderRow(r, i)), ...(readOnly ? [] : [renderRow(null, rows.length)])]}
           </tbody>

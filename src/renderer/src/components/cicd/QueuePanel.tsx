@@ -48,9 +48,9 @@ export function QueuePanel({
   const can = cicdBridgeHas(bridge, 'queue')
   const canDrop = canTrigger && cicdBridgeHas(bridge, 'cancelQueueItem')
 
-  const read = useCallback((): void => {
+  // The request alone, for a caller that has already said "reading".
+  const fetchQueue = useCallback((): void => {
     if (!can || connectionId === '') return
-    setState({ kind: 'reading' })
     void bridge!
       .queue(connectionId)
       .then((r) => setState({ kind: 'ok', ...r, at: Date.now() }))
@@ -59,7 +59,23 @@ export function QueuePanel({
       )
   }, [bridge, can, connectionId])
 
-  useEffect(() => read(), [read])
+  const read = (): void => {
+    if (!can || connectionId === '') return
+    setState({ kind: 'reading' })
+    fetchQueue()
+  }
+
+  // Read on mount and whenever the account changes. "Reading" is set during
+  // render, so the account switch and the spinner land on the same frame; the
+  // effect only sends the request.
+  const [readFor, setReadFor] = useState<{ bridge?: CicdBridge; can: boolean; connectionId: string } | null>(
+    null
+  )
+  if (!readFor || readFor.bridge !== bridge || readFor.can !== can || readFor.connectionId !== connectionId) {
+    setReadFor({ bridge, can, connectionId })
+    if (can && connectionId !== '') setState({ kind: 'reading' })
+  }
+  useEffect(() => fetchQueue(), [fetchQueue])
 
   return (
     <div className="cicd-queue">

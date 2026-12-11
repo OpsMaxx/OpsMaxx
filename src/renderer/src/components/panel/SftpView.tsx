@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ExternalLink,
   Folder,
@@ -177,8 +177,9 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const [renaming, setRenaming] = useState<string | null>(null)
   const [editor, setEditor] = useState<{ path: string; content: string } | null>(null)
   const [progress, setProgress] = useState<SftpProgress | null>(null)
-  const [queue, setQueue] = useState<Transfer[]>([])
-  const [running, setRunning] = useState<Transfer | null>(null)
+  // The head is the transfer running; the rest are the queue that waits on it.
+  const [transfers, setTransfers] = useState<Transfer[]>([])
+  const queue = transfers.slice(1)
   const [overwrite, setOverwrite] = useState<{
     names: string[]
     dir: string
@@ -212,7 +213,8 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   // bootstrap into the terminal, which may not be at a prompt — on by default,
   // opening this tab beside Claude Code on a server typed it into Claude Code.
   const [linked, setLinked] = useState(local)
-  const connectedRef = useRef(false)
+  // State, not a ref: "cd terminal here" is disabled on it while rendering.
+  const [connected, setConnected] = useState(false)
 
   // Sync with the terminal: follow its cwd (via OSC 7).
   //
@@ -366,8 +368,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     [server]
   )
 
+  // Named, so the retry it offers calls this same listing; the outer `list` is
+  // not declared yet while the callback is being built.
   const list = useCallback(
-    async (p: string): Promise<boolean> => {
+    async function listDir(p: string): Promise<boolean> {
       setLoading(true)
       setError(null)
       let res: SftpResult<SftpEntry[]> | undefined
@@ -396,8 +400,8 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         detail,
         retry:
           p === path
-            ? { label: tr('panel.files.tryAgain'), run: () => void list(p) }
-            : { label: tr('panel.files.list.backTo', { path }), run: () => void list(path) }
+            ? { label: tr('panel.files.tryAgain'), run: () => void listDir(p) }
+            : { label: tr('panel.files.list.backTo', { path }), run: () => void listDir(path) }
       })
       setLoading(false)
       return false
@@ -429,7 +433,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
           // WSL never do, so this is what keeps a Windows path out of them.
           local && !termCwd
           ? t('panel.files.cd.needsReporting')
-          : !connectedRef.current
+          : !connected
             ? t('panel.files.cd.notLoaded')
             : ''
   const cdHere = (): void => {
@@ -444,8 +448,10 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   // Opening the channel, and the way back in after it failed. Retrying a failed
   // connect has to redial — listing a key that never connected only produces a
   // second, less recognisable failure.
+  //
+  // Named for the same reason as `listDir`: its retry redials through itself.
   const connect = useCallback(
-    async (alive: () => boolean): Promise<void> => {
+    async function dial(alive: () => boolean): Promise<void> {
       setLoading(true)
       setError(null)
       let res: SftpResult<{ home: string }> | undefined
@@ -456,7 +462,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
       }
       if (!alive()) return
       if (res?.ok) {
-        connectedRef.current = true
+        setConnected(true)
         // Start where the terminal is, if known; otherwise the SFTP home.
         await list(termCwd || res.data?.home || '/')
         return
@@ -469,11 +475,11 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         server === undefined
           ? {
               message: res?.error ?? tr('panel.files.connect.localFailed'),
-              retry: { label: tr('panel.files.tryAgain'), run: () => void connect(() => true) }
+              retry: { label: tr('panel.files.tryAgain'), run: () => void dial(() => true) }
             }
           : connectFailure(server, res?.error, openServerEditor, {
               label: tr('panel.files.tryAgain'),
-              run: () => void connect(() => true)
+              run: () => void dial(() => true)
             })
       )
       setLoading(false)
@@ -512,7 +518,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   const followed = useRef<string | null>(null)
   useEffect(() => {
     if (!linked) followed.current = null
-    else if (termCwd && connectedRef.current && !loading && termCwd !== followed.current) {
+    else if (termCwd && connected && !loading && termCwd !== followed.current) {
       followed.current = termCwd
       if (termCwd !== path) void list(termCwd)
     }
@@ -614,8 +620,11 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
 
   // The listing on screen when a transfer ends, which is not necessarily the
   // one that was on screen when it was queued.
+  // Refreshed after each commit rather than written during render.
   const refresh = useRef<() => void>(() => {})
-  refresh.current = () => void list(path)
+  useLayoutEffect(() => {
+    refresh.current = () => void list(path)
+  })
 
   const askOverwrite = (names: string[], dir: string, why: OverwriteWhy): Promise<OverwriteAnswer> =>
     new Promise((resolve) =>
@@ -632,7 +641,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
 
   const upload = (locals: string[]): void => {
     const paths = locals.filter(Boolean)
-    if (paths.length) setQueue((q) => [...q, { kind: 'upload', paths, dir: path }])
+    if (paths.length) setTransfers((q) => [...q, { kind: 'upload', paths, dir: path }])
   }
 
   const runUpload = async ({ paths, dir }: { paths: string[]; dir: string }): Promise<void> => {
@@ -708,7 +717,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         fileFailure('upload', f.name, dir, f.error),
         'error',
         local
-          ? { label: t('panel.files.tryAgain'), run: () => setQueue((q) => [...q, { kind: 'upload', paths: [local], dir }]) }
+          ? { label: t('panel.files.tryAgain'), run: () => setTransfers((q) => [...q, { kind: 'upload', paths: [local], dir }]) }
           : undefined
       )
     }
@@ -761,7 +770,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
     }
     const remote = join(path, e.name)
     const dir = await window.opsmaxx?.dialog.pickDownloadFolder()
-    if (dir) setQueue((q) => [...q, { kind: 'download', remotes: [remote], dir }])
+    if (dir) setTransfers((q) => [...q, { kind: 'download', remotes: [remote], dir }])
   }
 
   const runDownload = async ({ remotes, dir }: { remotes: string[]; dir: string }): Promise<void> => {
@@ -784,7 +793,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
         fileFailure('download', f.name, remote ? remote.slice(0, -f.name.length - 1) || '/' : path, f.error),
         'error',
         remote
-          ? { label: t('panel.files.tryAgain'), run: () => setQueue((q) => [...q, { kind: 'download', remotes: [remote], dir }]) }
+          ? { label: t('panel.files.tryAgain'), run: () => setTransfers((q) => [...q, { kind: 'download', remotes: [remote], dir }]) }
           : undefined
       )
     }
@@ -811,21 +820,25 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
   // One transfer at a time: they share the single cached SFTP channel. What
   // arrives meanwhile — a second drop, the Upload button, a Download — waits
   // here in order. It used to be dropped on the floor, with nothing said.
+  //
+  // The head of `transfers` is started here once, and leaves the list when it
+  // finishes, which makes the next one the head. Moving it from a waiting list
+  // to a `running` slot used to be two setStates inside this effect.
+  const started = useRef<Transfer | null>(null)
   useEffect(() => {
-    if (running || !queue.length) return
-    const [next, ...rest] = queue
-    setQueue(rest)
-    setRunning(next)
+    const next = transfers[0]
+    if (!next || started.current === next) return
+    started.current = next
     void (next.kind === 'upload' ? runUpload(next) : runDownload(next)).finally(() => {
       setProgress(null)
       setCancelling(false)
-      setRunning(null)
+      setTransfers((q) => q.slice(1))
       refresh.current()
     })
     // runUpload and runDownload are rebuilt every render; the queue is what
     // decides when the next one starts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queue, running])
+  }, [transfers])
 
   const onDrop = (ev: React.DragEvent): void => {
     ev.preventDefault()
@@ -1072,7 +1085,7 @@ function RealSftp({ server, tabId }: { server?: Server; tabId?: string }): React
           <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {t('panel.files.queued', { count: queue.length, names: queueNames(queue) })}
           </span>
-          <button className="btn ghost sm" onClick={() => setQueue([])}>
+          <button className="btn ghost sm" onClick={() => setTransfers((q) => q.slice(0, 1))}>
             {t('panel.files.clearQueue')}
           </button>
         </div>

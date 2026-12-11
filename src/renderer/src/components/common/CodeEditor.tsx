@@ -1,4 +1,4 @@
-import { useEffect, useRef, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { Annotation, Compartment, EditorState, Prec, type Extension } from '@codemirror/state'
 import {
   EditorView,
@@ -104,10 +104,15 @@ function setRef<T>(ref: Ref<T> | undefined, value: T | null): void {
 export function CodeEditor(props: CodeEditorProps): React.JSX.Element {
   const host = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
-  // The latest props, read by the handlers built once at mount.
+  // The latest props, read by the handlers built once at mount. Updated after
+  // commit rather than during render, so a render React throws away never
+  // leaves its props behind for a keystroke to act on. A layout effect runs
+  // before the mount effect below and before any input can arrive.
   const latest = useRef(props)
-  latest.current = props
-  const parts = useRef({
+  useLayoutEffect(() => {
+    latest.current = props
+  })
+  const [parts] = useState(() => ({
     language: new Compartment(),
     readOnly: new Compartment(),
     wrap: new Compartment(),
@@ -115,7 +120,7 @@ export function CodeEditor(props: CodeEditorProps): React.JSX.Element {
     lint: new Compartment(),
     placeholder: new Compartment(),
     aria: new Compartment()
-  }).current
+  }))
 
   const shown = capForEditor(props.value)
   const readOnly = !!props.readOnly || shown.capped

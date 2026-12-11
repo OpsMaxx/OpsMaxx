@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { useEffect, useState } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import type { ApprovalRequest, ApprovalScope } from '../../../shared/mcp'
 import { approvalTarget, resolveFuseDeadline, formatFuse } from '../../../shared/approvalRisk'
 import { bridgeOn, bridgeHas } from '../lib/bridge'
@@ -263,6 +263,32 @@ export interface Fuse {
 }
 
 /**
+ * The time a fuse counts against: read when it is made, re-read the moment a
+ * deadline starts being watched, then once a second until it stops.
+ *
+ * The re-read on watching is the point. Without it a countdown starts from
+ * whenever the last one stopped — minutes ago, for the first request after an
+ * idle spell — and shows that much extra time until its first tick. It is a
+ * store rather than state so that read can happen where the watching starts.
+ */
+function secondClock(): { read: () => number; watch: (deadline: number | null, changed: () => void) => () => void } {
+  let now = Date.now()
+  return {
+    read: () => now,
+    watch: (deadline, changed) => {
+      if (deadline === null) return () => {}
+      const tick = (): void => {
+        now = Date.now()
+        changed()
+      }
+      tick()
+      const t = setInterval(tick, 1000)
+      return () => clearInterval(t)
+    }
+  }
+}
+
+/**
  * A once-a-second countdown for one request.
  *
  * Ticks only while there is something to count. The interval is torn down when
@@ -277,14 +303,9 @@ export interface Fuse {
 export function useApprovalFuse(request: ApprovalRequest | undefined): Fuse {
   const timeoutSeconds = useApprovalQueue((s) => s.timeoutSeconds)
   const deadline = request ? resolveFuseDeadline(request.deadlineAt, request.createdAt, timeoutSeconds) : null
-  const [now, setNow] = useState(() => Date.now())
-
-  useEffect(() => {
-    if (deadline === null) return
-    setNow(Date.now())
-    const t = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [deadline])
+  const [clock] = useState(secondClock)
+  const subscribe = useCallback((changed: () => void) => clock.watch(deadline, changed), [clock, deadline])
+  const now = useSyncExternalStore(subscribe, clock.read)
 
   if (deadline === null) return { msLeft: null, text: null, expired: false }
   const msLeft = deadline - now

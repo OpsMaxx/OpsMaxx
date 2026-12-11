@@ -215,9 +215,11 @@ export function DriftPanel({ servers }: { servers: Server[] }): React.JSX.Elemen
   const [busy, setBusy] = useState(false)
   const [showRules, setShowRules] = useState(false)
 
-  const load = useCallback(async (): Promise<void> => {
+  // Reads and returns rather than setting state itself, so the mount effect can
+  // apply the result in a `.then` instead of calling a setter from its body.
+  const read = useCallback(async (): Promise<Record<string, Entry> | null> => {
     const fleet = window.opsmaxx?.fleet as Record<string, unknown> | undefined
-    if (!bridgeHas(fleet, 'drift')) return
+    if (!bridgeHas(fleet, 'drift')) return null
     const next: Record<string, Entry> = {}
 
     // Taken now, not read from the sweep — the sweep does not visit this
@@ -242,12 +244,14 @@ export function DriftPanel({ servers }: { servers: Server[] }): React.JSX.Elemen
         if (r) next[s.id] = { drift: r.drift, at: r.at, error: r.error }
       })
     ])
-    setEntries(next)
+    return next
   }, [servers])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void read().then((next) => {
+      if (next) setEntries(next)
+    })
+  }, [read])
 
   const refresh = async (): Promise<void> => {
     setBusy(true)
@@ -256,7 +260,8 @@ export function DriftPanel({ servers }: { servers: Server[] }): React.JSX.Elemen
       // plain sweep does not clear it — so pressing this re-read metrics and
       // skipped drift entirely. See lib/collectNow.
       await collectNow()
-      await load()
+      const next = await read()
+      if (next) setEntries(next)
     } finally {
       setBusy(false)
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -428,8 +428,10 @@ export function setupTerminalUX(
 export function useTerminalSession(
   transport: TerminalTransport,
   hostRef: React.RefObject<HTMLDivElement | null>,
-  onFind: () => void,
-  onConfirmPaste: (text: string, lines: number) => void,
+  /** Handed the selection, which the find bar starts from. */
+  onFind: (seed: string | undefined) => void,
+  /** Handed whether the shell has bracketed paste on as the paste arrives. */
+  onConfirmPaste: (text: string, lines: number, bracketed: boolean) => void,
   tabId?: string,
   /**
    * Restored from the last run: do not dial until the user asks.
@@ -464,16 +466,6 @@ export function useTerminalSession(
   const customSchemes = useApp((s) => s.settings.terminalCustomSchemes)
   const fontFamily = useApp((s) => s.settings.terminalFontFamily)
   const cursorBlink = useApp((s) => s.settings.terminalCursorBlink !== false)
-  // Read once at creation like the font size is, then re-applied by the effect
-  // below — the session must survive a palette change, not be rebuilt by it.
-  const schemeRef = useRef(terminalScheme)
-  schemeRef.current = terminalScheme
-  const customRef = useRef(customSchemes)
-  customRef.current = customSchemes
-  const fontFamilyRef = useRef(fontFamily)
-  fontFamilyRef.current = fontFamily
-  const cursorBlinkRef = useRef(cursorBlink)
-  cursorBlinkRef.current = cursorBlink
   // Kept in refs so the zoom effect can reach the live terminal without
   // rebuilding it — recreating would drop the session.
   const termRef = useRef<Terminal | null>(null)
@@ -483,7 +475,9 @@ export function useTerminalSession(
   // without rebuilding the terminal and dropping the session.
   const clickToMove = useApp((s) => s.settings.terminalClickToMove === true)
   const clickToMoveRef = useRef(clickToMove)
-  clickToMoveRef.current = clickToMove
+  useLayoutEffect(() => {
+    clickToMoveRef.current = clickToMove
+  })
   const fitRef = useRef<FitAddon | null>(null)
   const searchRef = useRef<SearchAddon | null>(null)
   const sessionRef = useRef<string | null>(null)
@@ -500,11 +494,36 @@ export function useTerminalSession(
   // Bumped to rebuild the session. The effect already tears everything down on
   // cleanup, so a reconnect is the same code path as the first connect.
   const [generation, setGeneration] = useState(0)
-  // This session reached `ready`. The unambiguous success signal, and the only
-  // one there is: `dead` going null happens the moment an attempt is STARTED,
-  // so automatic recovery cannot tell a working session from an in-flight one
-  // without it.
-  const [online, setOnline] = useState(false)
+
+  /**
+   * Dial again, on a connection that is nobody's leftovers.
+   *
+   * The pool is a ControlMaster, so without the eviction this reuses the very
+   * socket the session dropped on. That is right when a channel closed under a
+   * healthy connection and wrong in every case worth recovering from — after a
+   * reboot the pooled entry is a corpse that TCP has not noticed yet, and
+   * handing it to the retry makes a server that is already back look like one
+   * that is still down.
+   *
+   * Every reconnect goes through here, the user's Reconnect button included,
+   * rather than only the automatic path: pressing Reconnect on a dead session
+   * has exactly the same problem, and one place to fix it beats two.
+   */
+  const dial = useCallback(() => {
+    void evictPooledConnection(transport.serverId).finally(() => {
+      setDead(null)
+      setGeneration((g) => g + 1)
+    })
+  }, [transport.serverId])
+
+  // Recovery is TOLD about the session's endings and its `ready`, from the
+  // transport callbacks below, rather than watching `dead` change. Watching
+  // could not tell where a `dead` came from: a restored tab starts with one
+  // ("not connected yet"), which looked like a drop worth retrying and dialled
+  // the server two seconds after launch, the one thing a dormant tab promises
+  // not to do. And `ready` is the only unambiguous success signal: `dead` going
+  // null happens the moment an attempt STARTS.
+  const { recovery, cancelRecovery, sessionDied, sessionReady } = useSessionRecovery(dial, transport.serverId)
 
   // Identity of the PANE, which is deliberately not `transport.key`.
   //
@@ -521,10 +540,14 @@ export function useTerminalSession(
     const { term, fit, search } = createTerm(
       hostRef.current,
       initialFontSize.current,
-      schemeRef.current,
-      customRef.current,
-      fontFamilyRef.current,
-      cursorBlinkRef.current
+      // Read at creation like the font size is, then re-applied by the effects
+      // below — the session must survive a palette change, not be rebuilt by
+      // it. This effect runs only when paneKey changes, and the values it
+      // closes over are that render's, so they are current when it does.
+      terminalScheme,
+      customSchemes,
+      fontFamily,
+      cursorBlink
     )
     termRef.current = term
     fitRef.current = fit
@@ -532,8 +555,8 @@ export function useTerminalSession(
     const disposeUX = setupTerminalUX(
       term,
       hostRef.current,
-      () => onFind(),
-      (text, lines) => onConfirmPaste(text, lines),
+      () => onFind(term.getSelection() || undefined),
+      (text, lines) => onConfirmPaste(text, lines, term.modes.bracketedPasteMode),
       transport.pasteImage && onConfirmImage
         ? async () => {
             if (!sessionRef.current) return false
@@ -684,7 +707,6 @@ export function useTerminalSession(
     // nothing here.
     const sessionId = `sess-${transport.key}-${crypto.randomUUID()}`
     sessionRef.current = sessionId
-    setOnline(false)
 
     if (generation > 0) term.write(RESET_STALE_MODES + '\r\n')
     term.writeln(brandBanner())
@@ -711,15 +733,16 @@ export function useTerminalSession(
         if (s.line) term.writeln(s.line)
       } else if (s.phase === 'ready') {
         transport.onLifecycle?.('online')
-        setOnline(true)
+        sessionReady()
         if (tabId) setTabSession(tabId, sessionId)
       } else {
         term.writeln(
           `\r\n\x1b[31m${t('hooks.terminalSession.connectionFailedWith', { error: s.message ?? 'unknown error' })}\x1b[0m`
         )
         transport.onLifecycle?.('offline')
-        setOnline(false)
-        setDead(s.message ?? englishT('hooks.terminalSession.connectionFailed'))
+        const why = s.message ?? englishT('hooks.terminalSession.connectionFailed')
+        setDead(why)
+        sessionDied(why)
       }
     })
     const offClose = transport.onClose(sessionId, (why) => {
@@ -731,8 +754,9 @@ export function useTerminalSession(
       )
       term.writeln(`\x1b[90m${t('hooks.terminalSession.pressEnter')}\x1b[0m`)
       transport.onLifecycle?.('offline')
-      setOnline(false)
-      setDead(why ? englishT('hooks.terminalSession.closedWhy', { why }) : englishT('hooks.terminalSession.closed'))
+      const reason = why ? englishT('hooks.terminalSession.closedWhy', { why }) : englishT('hooks.terminalSession.closed')
+      setDead(reason)
+      sessionDied(reason)
       // A closed session is not one anything should write to — the Files
       // pane's cd button reads this to know whether a shell is there.
       if (tabId) setTabSession(tabId, null)
@@ -741,8 +765,9 @@ export function useTerminalSession(
     transport.onLifecycle?.('connecting')
     void transport.connect(sessionId, term.cols, term.rows).catch((err) => {
       transport.onLifecycle?.('offline')
-      setOnline(false)
-      setDead(englishT('hooks.terminalSession.closedWhy', { why: err instanceof Error ? err.message : String(err) }))
+      const reason = englishT('hooks.terminalSession.closedWhy', { why: err instanceof Error ? err.message : String(err) })
+      setDead(reason)
+      sessionDied(reason)
     })
 
     const onInput = term.onData((d) => transport.write(sessionId, d))
@@ -804,29 +829,6 @@ export function useTerminalSession(
     if (!term) return
     term.options.theme = themeFromCss(terminalScheme, customSchemes) as never
   }, [resolvedTheme, terminalScheme, customSchemes])
-
-  /**
-   * Dial again, on a connection that is nobody's leftovers.
-   *
-   * The pool is a ControlMaster, so without the eviction this reuses the very
-   * socket the session dropped on. That is right when a channel closed under a
-   * healthy connection and wrong in every case worth recovering from — after a
-   * reboot the pooled entry is a corpse that TCP has not noticed yet, and
-   * handing it to the retry makes a server that is already back look like one
-   * that is still down.
-   *
-   * Every reconnect goes through here, the user's Reconnect button included,
-   * rather than only the automatic path: pressing Reconnect on a dead session
-   * has exactly the same problem, and one place to fix it beats two.
-   */
-  const dial = useCallback(() => {
-    void evictPooledConnection(transport.serverId).finally(() => {
-      setDead(null)
-      setGeneration((g) => g + 1)
-    })
-  }, [transport.serverId])
-
-  const { recovery, cancelRecovery } = useSessionRecovery(dead, online, dial, transport.serverId)
 
   /**
    * The manual reconnect, which TAKES OVER from the loop rather than racing it.

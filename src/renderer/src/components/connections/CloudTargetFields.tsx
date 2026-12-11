@@ -245,36 +245,74 @@ export function CloudTargetFields({
    * button on this screen, whose entire purpose is "I have just installed it" -
    * without the flag it returned the same "not detected" forever.
    */
-  const detect = useCallback(async (force = false): Promise<void> => {
-    setDetection({ ...NOT_CHECKED, checked: false })
-    const found = await window.opsmaxx?.cloud.detect(provider, force)
-    if (!found || !found.ok) {
-      setDetection({ ...NOT_CHECKED, checked: true, error: found?.error ?? tr('connections.cloud.detectionFailed') })
-      return
-    }
-    const d = found.value
-    if (!d.installed) {
-      setDetection({
-        ...NOT_CHECKED,
-        checked: true,
-        error: d.error ?? tr('connections.cloud.notDetected', { name: CLOUD_PROVIDER_CLI_NAME[provider] })
-      })
-      return
-    }
-    // Authentication is asked separately because "installed" and "signed in"
-    // are different problems with different fixes, and collapsing them sends
-    // the user to reinstall a tool that is already there.
-    const auth = await window.opsmaxx?.cloud.authStatus(provider)
-    setDetection({
-      checked: true,
-      installed: true,
-      path: d.executablePath ?? '',
-      version: d.version ?? '',
-      error: '',
-      authenticated: auth?.ok ? auth.value.authenticated : false,
-      account: auth?.ok ? auth.value.account : ''
-    })
-  }, [provider])
+  const detect = useCallback(
+    (force = false): Promise<void> =>
+      Promise.resolve(window.opsmaxx?.cloud.detect(provider, force)).then(async (found) => {
+        if (!found || !found.ok) {
+          setDetection({ ...NOT_CHECKED, checked: true, error: found?.error ?? tr('connections.cloud.detectionFailed') })
+          return
+        }
+        const d = found.value
+        if (!d.installed) {
+          setDetection({
+            ...NOT_CHECKED,
+            checked: true,
+            error: d.error ?? tr('connections.cloud.notDetected', { name: CLOUD_PROVIDER_CLI_NAME[provider] })
+          })
+          return
+        }
+        // Authentication is asked separately because "installed" and "signed in"
+        // are different problems with different fixes, and collapsing them sends
+        // the user to reinstall a tool that is already there.
+        const auth = await window.opsmaxx?.cloud.authStatus(provider)
+        setDetection({
+          checked: true,
+          installed: true,
+          path: d.executablePath ?? '',
+          version: d.version ?? '',
+          error: '',
+          authenticated: auth?.ok ? auth.value.authenticated : false,
+          account: auth?.ok ? auth.value.account : ''
+        })
+      }),
+    [provider]
+  )
+
+  // Each read starts from a blank slate. These resets used to sit at the top
+  // of the effects below, which drew one frame of the previous provider's,
+  // account's or location's results first; made here, during the render that
+  // changes what is being asked, they never reach the screen. The keys are
+  // exactly what each effect depends on, so a reset happens precisely when
+  // its effect re-runs.
+  const [detectedFor, setDetectedFor] = useState(provider)
+  if (detectedFor !== provider) {
+    setDetectedFor(provider)
+    setDetection(NOT_CHECKED)
+  }
+  const accountsKey = JSON.stringify([provider, detection.installed])
+  const [accountsFor, setAccountsFor] = useState(accountsKey)
+  if (accountsFor !== accountsKey) {
+    setAccountsFor(accountsKey)
+    if (detection.installed) setAccounts({ items: [], loading: true, error: '' })
+  }
+  const locationsKey = JSON.stringify([provider, detection.installed, draft.account])
+  const [locationsFor, setLocationsFor] = useState(locationsKey)
+  if (locationsFor !== locationsKey) {
+    setLocationsFor(locationsKey)
+    setLocations(
+      !detection.installed || !draft.account.trim() ? emptyLevel : { items: [], loading: true, error: '' }
+    )
+  }
+  const instancesKey = JSON.stringify([provider, detection.installed, draft.account, draft.location])
+  const [instancesFor, setInstancesFor] = useState(instancesKey)
+  if (instancesFor !== instancesKey) {
+    setInstancesFor(instancesKey)
+    setInstances(
+      !detection.installed || !draft.account.trim() || !draft.location.trim()
+        ? emptyLevel
+        : { items: [], loading: true, error: '' }
+    )
+  }
 
   useEffect(() => {
     void detect()
@@ -284,62 +322,48 @@ export function CloudTargetFields({
   useEffect(() => {
     if (!detection.installed) return
     let cancelled = false
-    setAccounts({ items: [], loading: true, error: '' })
-    void (async () => {
-      const res = await window.opsmaxx?.cloud.accounts(provider)
+    void Promise.resolve(window.opsmaxx?.cloud.accounts(provider)).then((res) => {
       if (cancelled) return
       setAccounts(
         res?.ok
           ? { items: res.value, loading: false, error: '' }
           : { items: [], loading: false, error: res?.error ?? tr('connections.cloud.listFailed') }
       )
-    })()
+    })
     return () => {
       cancelled = true
     }
   }, [provider, detection.installed])
 
   useEffect(() => {
-    if (!detection.installed || !draft.account.trim()) {
-      setLocations(emptyLevel)
-      return
-    }
+    if (!detection.installed || !draft.account.trim()) return
     let cancelled = false
-    setLocations({ items: [], loading: true, error: '' })
-    void (async () => {
-      const res = await window.opsmaxx?.cloud.locations(provider, draft.account.trim())
+    void Promise.resolve(window.opsmaxx?.cloud.locations(provider, draft.account.trim())).then((res) => {
       if (cancelled) return
       setLocations(
         res?.ok
           ? { items: res.value, loading: false, error: '' }
           : { items: [], loading: false, error: res?.error ?? tr('connections.cloud.listFailed') }
       )
-    })()
+    })
     return () => {
       cancelled = true
     }
   }, [provider, detection.installed, draft.account])
 
   useEffect(() => {
-    if (!detection.installed || !draft.account.trim() || !draft.location.trim()) {
-      setInstances(emptyLevel)
-      return
-    }
+    if (!detection.installed || !draft.account.trim() || !draft.location.trim()) return
     let cancelled = false
-    setInstances({ items: [], loading: true, error: '' })
-    void (async () => {
-      const res = await window.opsmaxx?.cloud.instances(
-        provider,
-        draft.account.trim(),
-        draft.location.trim()
-      )
+    void Promise.resolve(
+      window.opsmaxx?.cloud.instances(provider, draft.account.trim(), draft.location.trim())
+    ).then((res) => {
       if (cancelled) return
       setInstances(
         res?.ok
           ? { items: res.value, loading: false, error: '' }
           : { items: [], loading: false, error: res?.error ?? tr('connections.cloud.listFailed') }
       )
-    })()
+    })
     return () => {
       cancelled = true
     }
@@ -347,7 +371,14 @@ export function CloudTargetFields({
 
   return (
     <>
-      <CliStatus provider={provider} detection={detection} onRetry={() => void detect(true)} />
+      <CliStatus
+        provider={provider}
+        detection={detection}
+        onRetry={() => {
+          setDetection(NOT_CHECKED)
+          void detect(true)
+        }}
+      />
 
       {detection.installed && (
         <>

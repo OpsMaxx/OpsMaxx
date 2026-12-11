@@ -104,7 +104,8 @@ export function CredProxyPanel(): React.JSX.Element {
   const [rules, setRules] = useState<CredProxyRule[] | null>(null)
   // And the case that would otherwise wait forever: no channel means no rules
   // are coming, which is a definite answer rather than a pending one.
-  const [unavailable, setUnavailable] = useState(false)
+  // No bridge is a fact about this build, not about any one read.
+  const [unavailable] = useState(() => !window.opsmaxx?.credproxy)
   const [calls, setCalls] = useState<CredProxyCall[]>([])
   const [entries, setEntries] = useState<VaultEntry[]>([])
   // `null` until read, like every other list in this app that says an absence.
@@ -112,10 +113,19 @@ export function CredProxyPanel(): React.JSX.Element {
   const [newTokenName, setNewTokenName] = useState('')
   const [newTokenExpiry, setNewTokenExpiry] = useState('')
 
-  const loadTokens = useCallback(async (): Promise<void> => {
-    const list = await window.opsmaxx?.credproxy?.tokens?.()
-    setTokens(list ?? [])
-  }, [])
+  // What a token's expiry is judged against. Rendering read the clock directly;
+  // it is now taken whenever fresh data lands — on every load and every 5s poll
+  // — which is when the list re-rendered anyway.
+  const [now, setNow] = useState(() => Date.now())
+
+  const loadTokens = useCallback(
+    (): Promise<void> =>
+      Promise.resolve(window.opsmaxx?.credproxy?.tokens?.()).then((list) => {
+        setTokens(list ?? [])
+        setNow(Date.now())
+      }),
+    []
+  )
 
   const createToken = async (): Promise<void> => {
     const res = await window.opsmaxx?.credproxy?.createToken?.(
@@ -166,20 +176,18 @@ export function CredProxyPanel(): React.JSX.Element {
   const [msg, setMsg] = useState<{ tone: Tone; text: string } | null>(null)
   const [portDraft, setPortDraft] = useState('')
 
-  const refresh = useCallback(async (): Promise<void> => {
+  const refresh = useCallback((): Promise<void> => {
     const api = window.opsmaxx?.credproxy
-    if (!api) {
-      setUnavailable(true)
-      return
-    }
-    setUnavailable(false)
-    const [s, r, c] = await Promise.all([api.status(), api.rules(), api.calls(50)])
-    if (s) {
-      setStatus(s)
-      setPortDraft(String(s.port))
-    }
-    if (r) setRules(r)
-    if (c) setCalls(c)
+    if (!api) return Promise.resolve()
+    return Promise.all([api.status(), api.rules(), api.calls(50)]).then(([s, r, c]) => {
+      if (s) {
+        setStatus(s)
+        setPortDraft(String(s.port))
+      }
+      if (r) setRules(r)
+      if (c) setCalls(c)
+      setNow(Date.now())
+    })
   }, [])
 
   useEffect(() => {
@@ -361,7 +369,7 @@ export function CredProxyPanel(): React.JSX.Element {
       ) : (
         <ul className="credproxy-rules">
           {tokens.map((tok) => {
-            const state = credProxyTokenState(tok, Date.now())
+            const state = credProxyTokenState(tok, now)
             return (
               <li key={tok.id} className="credproxy-rule">
                 <div>

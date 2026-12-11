@@ -200,8 +200,10 @@ export function AccessPanel({
     URL.revokeObjectURL(url)
   }
 
-  const load = useCallback(async (): Promise<void> => {
-    if (!bridgeHas(window.opsmaxx?.fleet as Record<string, unknown> | undefined, 'access')) return
+  // Reads and returns rather than setting state itself, so the mount effect can
+  // apply the result in a `.then` instead of calling a setter from its body.
+  const read = useCallback(async (): Promise<Record<string, Entry> | null> => {
+    if (!bridgeHas(window.opsmaxx?.fleet as Record<string, unknown> | undefined, 'access')) return null
     const next: Record<string, Entry> = {}
     await Promise.all(
       servers.map(async (s) => {
@@ -209,12 +211,14 @@ export function AccessPanel({
         if (r) next[s.id] = { access: r.access, at: r.at, error: r.error, errorAt: r.errorAt }
       })
     )
-    setEntries(next)
+    return next
   }, [servers])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    void read().then((next) => {
+      if (next) setEntries(next)
+    })
+  }, [read])
 
   const refresh = async (): Promise<void> => {
     setBusy(true)
@@ -222,7 +226,8 @@ export function AccessPanel({
       // Collect, not just sweep: the key and access probe keeps its own hourly
       // clock, so a plain sweep re-read metrics and skipped this entirely.
       await collectNow()
-      await load()
+      const next = await read()
+      if (next) setEntries(next)
     } finally {
       setBusy(false)
     }
@@ -259,7 +264,9 @@ export function AccessPanel({
   // `collected` still holds it, because the old inventory is the best
   // information anybody has about that host and hiding it helps nobody. What
   // changes is that it is never counted as an answered host.
-  const collected = hosts.filter((h) => h.entry?.access)
+  // Memoised because the three lists below are memoised on it: a fresh array
+  // every render made their deps change every render, so they never cached.
+  const collected = useMemo(() => hosts.filter((h) => h.entry?.access), [hosts])
   const stale = collected.filter((h) => h.entry?.error)
   const current = collected.filter((h) => !h.entry?.error)
   const failed = hosts.filter((h) => !h.entry?.access && h.entry?.error)

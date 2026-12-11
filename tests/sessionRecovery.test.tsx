@@ -100,11 +100,6 @@ describe('the backoff', () => {
 // The loop
 // ---------------------------------------------------------------------------
 
-interface Props {
-  dead: string | null
-  online: boolean
-}
-
 /** Every side effect the loop has, in the order it had them. */
 let log: string[]
 let poolEvict: ReturnType<typeof vi.fn>
@@ -115,9 +110,7 @@ function harness(serverId: string | null = 'srv-1') {
   const dial = vi.fn(() => {
     log.push('dial')
   })
-  const view = renderHook(({ dead, online }: Props) => useSessionRecovery(dead, online, dial, serverId ?? undefined), {
-    initialProps: { dead: null, online: false } as Props
-  })
+  const view = renderHook(() => useSessionRecovery(dial, serverId ?? undefined))
 
   const advance = async (ms: number): Promise<void> => {
     await act(async () => {
@@ -126,18 +119,14 @@ function harness(serverId: string | null = 'srv-1') {
   }
   /** The session ends, or an attempt comes back having failed. */
   const drop = (reason: string): void => {
-    act(() => view.rerender({ dead: reason, online: false }))
+    act(() => view.result.current.sessionDied(reason))
   }
-  /** An attempt starts: `dial` clears the reason before the new session runs. */
-  const dialling = (): void => {
-    act(() => view.rerender({ dead: null, online: false }))
-  }
+  /** An attempt that the loop dialled comes back having failed. */
   const fail = (reason: string): void => {
-    dialling()
     drop(reason)
   }
   const succeed = (): void => {
-    act(() => view.rerender({ dead: null, online: true }))
+    act(() => view.result.current.sessionReady())
   }
   return { ...view, dial, advance, drop, fail, succeed }
 }
@@ -421,10 +410,22 @@ describe('the session hook', () => {
     expect(SRC).toMatch(/cancelRecovery\(\)\s*\n\s*dial\(\)/)
   })
 
+  it('arms only on an ending the transport reported, so a restored tab never dials on launch', () => {
+    // A restored tab starts with `dead` already set ("not connected yet"),
+    // and that message reads as a retryable drop. Back when recovery watched
+    // `dead`, it armed on it and dialled the server two seconds after launch.
+    // Recovery is now told about endings from the transport callbacks, and
+    // nothing else; the restored message never reaches it.
+    expect(SRC).toMatch(/useSessionRecovery\(dial, transport\.serverId\)/)
+    expect((SRC.match(/sessionDied\(/g) ?? []).length).toBe(3)
+    expect(SRC).not.toMatch(/sessionDied\([^)]*restored/)
+  })
+
   it('feeds recovery a real success signal, not the absence of a failure', () => {
     // `dead` going null happens when an attempt STARTS. Without `ready` the
     // loop cannot tell a working session from an in-flight one.
-    expect(SRC).toMatch(/setOnline\(true\)/)
+    const ready = SRC.slice(SRC.indexOf("s.phase === 'ready'"))
+    expect(ready.slice(0, 300)).toMatch(/sessionReady\(\)/)
   })
 })
 

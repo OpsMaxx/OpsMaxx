@@ -183,17 +183,24 @@ export function TunnelManager(): React.JSX.Element {
   // Cleared whether or not it could be honoured — a `select` for a tunnel that
   // has since been deleted must not sit in the store waiting to open a form the
   // next time anyone opens Tunnels for an unrelated reason.
+  //
+  // The form opens while rendering, so it is up in the same frame as the view;
+  // clearing the store has to wait for the effect, since rendering may not
+  // update another store. `honoured` stops the render in between acting twice.
   const intent = useNav((s) => s.tunnelIntent)
   const clearTunnelIntent = useNav((s) => s.clearTunnelIntent)
-  useEffect(() => {
-    if (!intent) return
+  const [honoured, setHonoured] = useState<typeof intent>(null)
+  if (intent && intent !== honoured) {
+    setHonoured(intent)
     if (intent.kind === 'create') setCreating(true)
     else {
       const t = tunnels.find((x) => x.id === intent.tunnelId)
       if (t) setEditing(t)
     }
-    clearTunnelIntent()
-  }, [intent, tunnels, clearTunnelIntent])
+  }
+  useEffect(() => {
+    if (intent) clearTunnelIntent()
+  }, [intent, clearTunnelIntent])
 
   // Reconcile with what is actually running (e.g. after a view remount).
   useEffect(() => {

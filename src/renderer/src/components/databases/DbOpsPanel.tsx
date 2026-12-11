@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { bytesHeadline, type BytesReading } from '../../../../shared/bytesForecast'
 import type { CapacityBridge } from '../../../../shared/capacity'
 import { AlertTriangle, CheckCircle2, HelpCircle, Loader2, Lock, RefreshCw, ShieldAlert } from 'lucide-react'
@@ -588,32 +588,40 @@ export function DbOpsPanel({ cfg, kind, onVerdict }: Props): React.JSX.Element {
     }
   }, [cfg, onVerdict, t])
 
+  // Item 47's growth series, read back after the read that wrote to it. Not on
+  // mount: before the first `db:ops` there is nothing to read, and a panel that
+  // asked anyway would print "nothing has been recorded" at somebody who had
+  // not asked a question yet.
+  const [growth, setGrowth] = useState<BytesReading | null>(null)
+
   // A new connection must never show the previous one's answers, not even for
-  // the frame before the fresh read lands.
+  // the frame before the fresh read lands. The reset happens while rendering
+  // the new connection rather than in an effect after it, which used to put
+  // that frame on screen first.
   //
   // `setLoading(false)` is not tidying-up: the in-flight read for the previous
   // connection returns without touching state (its generation is stale), so
   // without this the spinner never clears and the panel is dead until the
   // operator finds the button under it. Caught by a test, not by review.
-  useEffect(() => {
-    generation.current++
+  const [shownId, setShownId] = useState(cfg.id)
+  if (shownId !== cfg.id) {
+    setShownId(cfg.id)
     setReport(null)
     setError(null)
     setLoading(false)
+    setGrowth(null)
+  }
+  // A layout effect, so the old read is stale by the end of the same commit
+  // that cleared its answers: a reply landing between that commit and a
+  // passive effect would pass the generation check and put them back.
+  useLayoutEffect(() => {
+    generation.current++
   }, [cfg.id])
 
   // From the report and not from `kind`, so the tables can never be drawn with
   // another engine's columns while a stale report is still on screen.
   const engine = report?.engine ?? null
 
-  // Item 47's growth series, read back after the read that wrote to it. Not on
-  // mount: before the first `db:ops` there is nothing to read, and a panel that
-  // asked anyway would print "nothing has been recorded" at somebody who had
-  // not asked a question yet.
-  const [growth, setGrowth] = useState<BytesReading | null>(null)
-  useEffect(() => {
-    setGrowth(null)
-  }, [cfg.id])
   useEffect(() => {
     if (report === null) return
     const mine = generation.current

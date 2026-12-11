@@ -33,20 +33,28 @@ export function DockerDbPicker({
   onPick: (c: DbContainer) => void
 }): React.JSX.Element | null {
   const t = useT()
-  const [found, setFound] = useState<DbContainer[] | null>(null)
-  const [noAccess, setNoAccess] = useState(false)
+  // Each answer is kept with the host it describes, so moving to another host
+  // shows nothing until that host answers instead of the last one's containers.
+  const [answer, setAnswer] = useState<{
+    where: string
+    found: DbContainer[] | null
+    noAccess: boolean
+  } | null>(null)
+  const found = answer?.where === where ? answer.found : null
+  const noAccess = answer?.where === where && answer.noAccess
 
   useEffect(() => {
     let live = true
-    setFound(null)
-    setNoAccess(false)
     const fn = window.opsmaxx?.docker?.dbContainers
     if (!fn) return
     void fn(target)
       .then((r) => {
         if (!live) return
-        if (r.ok) setFound(r.containers)
-        else setNoAccess(r.reason === 'permission-denied')
+        setAnswer(
+          r.ok
+            ? { where, found: r.containers, noAccess: false }
+            : { where, found: null, noAccess: r.reason === 'permission-denied' }
+        )
       })
       .catch(() => undefined)
     return () => {

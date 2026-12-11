@@ -53,6 +53,18 @@ function bridge(): Partial<RulesBridge> | undefined {
   return (window.opsmaxx as unknown as { rules?: Partial<RulesBridge> } | undefined)?.rules
 }
 
+/** One read of the rule list, settled into what the panel should show. `null`
+ *  when there is no bridge to ask, which the panel reads off the bridge. */
+async function readRules(): Promise<{ rules: RuleView[] } | { error: string } | null> {
+  const list = bridge()?.list
+  if (typeof list !== 'function') return null
+  try {
+    return { rules: await list() }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 const KIND_LABEL: Record<RuleAlertKind, MessageKey> = {
   'vpn-down': 'monitor.rules.kind.vpnDown',
   'service-down': 'monitor.rules.kind.serviceDown',
@@ -235,7 +247,13 @@ export function RulesPanel({
   // is the one thing it must not get wrong.
   const [rules, setRules] = useState<RuleView[] | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [noBridge, setNoBridge] = useState(false)
+  // A definite answer, and not the same one as "still reading". The
+  // capability is missing from this build's preload, so nothing will ever
+  // arrive -- leaving the panel on "Reading the rules…" would be a spinner
+  // that never resolves, which is the failure the tri-state was added to
+  // avoid, just pointed the other way. A fact about the bridge, so it is read
+  // off the bridge rather than remembered.
+  const noBridge = typeof bridge()?.list !== 'function'
   const [open, setOpen] = useState(false)
 
   const [name, setName] = useState('')
@@ -275,28 +293,16 @@ export function RulesPanel({
   // one.
   const [jobPhrase, setJobPhrase] = useState('')
 
-  const refresh = useCallback(async (): Promise<void> => {
-    const list = bridge()?.list
-    if (typeof list !== 'function') {
-      // A definite answer, and not the same one as "still reading". The
-      // capability is missing from this build's preload, so nothing will ever
-      // arrive -- leaving the panel on "Reading the rules…" would be a spinner
-      // that never resolves, which is the failure the tri-state was added to
-      // avoid, just pointed the other way.
-      setNoBridge(true)
-      return
-    }
-    setNoBridge(false)
-    try {
-      setRules(await list())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
+  const show = useCallback((r: Awaited<ReturnType<typeof readRules>>): void => {
+    if (r === null) return
+    if ('rules' in r) setRules(r.rules)
+    else setError(r.error)
   }, [])
+  const refresh = async (): Promise<void> => show(await readRules())
 
   useEffect(() => {
-    void refresh()
-  }, [refresh])
+    void readRules().then(show)
+  }, [show])
 
   const targets = useMemo<JobTargetRef[]>(
     () =>

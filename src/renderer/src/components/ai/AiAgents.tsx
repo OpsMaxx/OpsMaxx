@@ -101,9 +101,9 @@ function CreateSessionForm({
   // *look* selected but the state backing them is empty, and Create fails
   // with "select at least one workspace" even though one exists. Backfill
   // once real data shows up, but only while the user hasn't picked anything.
-  useEffect(() => {
-    if (workspaceIds.length === 0 && workspaces.length > 0) setWorkspaceIds([workspaces[0].id])
-  }, [workspaces, workspaceIds])
+  // During render rather than in an effect, so the empty selection is never
+  // painted between the props arriving and the backfill.
+  if (workspaceIds.length === 0 && workspaces.length > 0) setWorkspaceIds([workspaces[0].id])
   // The group is the grant, so the only thing allowed to choose it for the user
   // is the setting that exists for that decision. It used to fall back to
   // `groups[0]`, which made the most permissive group in the list the default
@@ -125,19 +125,24 @@ function CreateSessionForm({
   // the config is now read exactly once. No AI Access is the right thing to
   // settle on when it cannot be read — it fails closed, and the picker next to
   // it says so.
+  //
+  // The mode default is applied in the same callback that settles `cfg`, since
+  // that is the only place `cfg` ever changes. A missing getConfig settles to
+  // null a microtask later instead of synchronously inside the effect.
   useEffect(() => {
-    const read = window.opsmaxx?.aiMcp.getConfig?.()
-    if (!read) return setCfg(null)
-    read.then((c) => setCfg(c ?? null)).catch(() => setCfg(null))
+    const settle = (c: McpGlobalConfig | null): void => {
+      setCfg(c)
+      setMode((prev) => prev ?? c?.defaultSessionMode ?? null)
+    }
+    Promise.resolve(window.opsmaxx?.aiMcp.getConfig?.())
+      .then((c) => settle(c ?? null))
+      .catch(() => settle(null))
   }, [])
-  useEffect(() => {
-    if (cfg === undefined) return
-    setMode((prev) => prev ?? cfg?.defaultSessionMode ?? null)
-  }, [cfg])
-  useEffect(() => {
-    if (groupId !== null || groups.length === 0 || cfg === undefined) return
-    setGroupId((prev) => prev ?? (cfg ? (resolveDefaultSessionGroup(cfg, groups).id ?? '') : ''))
-  }, [groups, groupId, cfg])
+  // Settles once: the `groupId === null` guard is what stops it re-resolving
+  // on every poll of `groups`, and what keeps it off a group the user picked.
+  if (groupId === null && groups.length > 0 && cfg !== undefined) {
+    setGroupId(cfg ? (resolveDefaultSessionGroup(cfg, groups).id ?? '') : '')
+  }
 
   const toggleWorkspace = (id: string): void => {
     setWorkspaceIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))

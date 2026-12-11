@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Check, Copy, Globe, Loader2, Share2 } from 'lucide-react'
 import { Modal } from '../common/Modal'
 import { useApp } from '../../store/app'
@@ -87,14 +87,15 @@ export function PublicUrlWizard({
     return st.stats?.endpoints?.[0]?.publicUrl ?? null
   }
 
-  useEffect(() => {
-    if (!busy || !ngrokProfile) return
+  // Picked up during render: the status bus re-renders this the moment the URL
+  // lands, and from an effect that render showed "busy" a frame past it.
+  if (busy && ngrokProfile) {
     const found = liveUrl(ngrokProfile.id)
     if (found) {
       setUrl(found)
       setBusy(false)
     }
-  })
+  }
 
   const publishNgrok = async (): Promise<void> => {
     if (!ngrokProfile || !acknowledged || busy) return
@@ -140,7 +141,7 @@ export function PublicUrlWizard({
         onClose()
         return
       }
-      // The URL arrives on the status bus; the effect above closes this out.
+      // The URL arrives on the status bus; the check above closes this out.
       // It is not read from `result` because a profile that was already running
       // returns from `reload` without one.
     } catch (e) {

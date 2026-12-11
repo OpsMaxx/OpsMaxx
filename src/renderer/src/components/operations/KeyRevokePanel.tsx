@@ -89,16 +89,19 @@ export function KeyRevokePanel({ servers }: { servers: Server[] }): React.JSX.El
   const jump = useNav((s) => s.operationsJump)
   const [honoured, setHonoured] = useState(0)
 
-  const load = useCallback(async (): Promise<void> => {
-    if (!bridgeHas(window.opsmaxx?.fleet as Record<string, unknown> | undefined, 'access')) return
+  // A promise chain rather than an async function, so that calling it from an
+  // effect plainly sets nothing until every read is back.
+  const load = useCallback((): Promise<void> => {
+    if (!bridgeHas(window.opsmaxx?.fleet as Record<string, unknown> | undefined, 'access')) {
+      return Promise.resolve()
+    }
     const next: Record<string, Entry> = {}
-    await Promise.all(
+    return Promise.all(
       servers.map(async (s) => {
         const r = await window.opsmaxx?.fleet?.access(s.id)
         if (r) next[s.id] = { access: r.access, error: r.error }
       })
-    )
-    setEntries(next)
+    ).then(() => setEntries(next))
   }, [servers])
 
   useEffect(() => {
@@ -108,15 +111,15 @@ export function KeyRevokePanel({ servers }: { servers: Server[] }): React.JSX.El
   // A jump fills the form in; it never plans and never runs. `nonce` rather
   // than a value comparison, for LogTailJumpRequest's reason: asking twice for
   // the same key is a thing people do, and the second ask must not be swallowed
-  // because it looks like the first.
-  useEffect(() => {
-    if (!jump || jump.kind !== 'revoke-key' || jump.nonce === honoured) return
+  // because it looks like the first. Taken during render, so no frame shows
+  // the previous plan or result beside the newly selected key.
+  if (jump && jump.kind === 'revoke-key' && jump.nonce !== honoured) {
     setHonoured(jump.nonce)
     setSelected(jump.fingerprint)
     setPending(null)
     setResult(null)
     setProblem(null)
-  }, [jump, honoured])
+  }
 
   const writeOptIn = useApp((st) => st.settings.accessWriteEnabled)
   // Three gates, failing for three different reasons: the BUILD ceiling is a

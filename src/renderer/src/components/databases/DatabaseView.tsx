@@ -45,7 +45,7 @@ import { t as translate, useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 
 /** Where the connection has got to. Named because Results reads it too. */
-type ConnPhase = 'idle' | 'connecting' | 'ok' | 'error'
+type ConnPhase = 'connecting' | 'ok' | 'error'
 
 const DEFAULT_QUERY: Record<DbKind, string> = {
   postgres: 'SELECT * FROM information_schema.tables LIMIT 20;',
@@ -179,11 +179,13 @@ export function DatabaseView({
   const [running, setRunning] = useState(false)
   // `message` is the sentence a person reads; `detail` is the driver's own text,
   // kept beside it so nothing is lost when the sentence is the short version.
+  // It starts at 'connecting' because mounting is what dials: init() runs on
+  // mount, and the Test button sets 'connecting' itself before calling it.
   const [conn, setConn] = useState<{
     phase: ConnPhase
     message?: string
     detail?: string
-  }>({ phase: 'idle' })
+  }>({ phase: 'connecting' })
   const [info, setInfo] = useState<DbInfo | null>(null)
   const [dbName, setDbName] = useState(db.database)
   // Database picker. `typed` is true only while the user is actively typing, so
@@ -209,9 +211,6 @@ export function DatabaseView({
    * put a mark on a closed tab.
    */
   const [opsLevel, setOpsLevel] = useState<DbVerdictLevel | null>(null)
-  useEffect(() => {
-    setOpsLevel(null)
-  }, [db.id])
   const pickerRef = useRef<HTMLDivElement>(null)
   useClickOutside(pickerRef, () => setPickerOpen(false), pickerOpen)
 
@@ -263,49 +262,49 @@ export function DatabaseView({
     [cfgWith, unlocked]
   )
 
+  // Every state write sits in the test call's settle handlers, so the effect
+  // that dials on mount only starts the call; nothing is set before it answers.
   const init = useCallback(
-    async (dbn: string): Promise<void> => {
-      setConn({ phase: 'connecting' })
-      let r: DbTestResult | undefined
-      try {
-        r = await unlocked(async () => window.opsmaxx?.db.test(cfgWith(dbn)))
-      } catch (err) {
-        const detail = errorText(err)
-        setConn({ phase: 'error', message: connSummary(db, jumpServer, detail), detail })
-        return
-      }
-      if (!r?.ok) {
-        setConn({ phase: 'error', message: connSummary(db, jumpServer, r?.error), detail: r?.error })
-        return
-      }
-      setConn({ phase: 'ok', message: r.version })
-      const i = await loadInfo(dbn)
-      // MongoDB connection strings often omit the database (e.g. replica-set
-      // URIs), so queries would hit the empty default db. Auto-pick a real
-      // database so the user sees their data.
-      if (db.kind === 'mongodb' && !dbn && i?.databases?.length) {
-        const pick = i.databases.find((d) => !['admin', 'local', 'config'].includes(d)) ?? i.databases[0]
-        if (pick) {
-          setDbName(pick)
-          await loadInfo(pick)
+    (dbn: string): Promise<void> =>
+      unlocked(async () => window.opsmaxx?.db.test(cfgWith(dbn))).then(
+        async (r: DbTestResult | undefined) => {
+          if (!r?.ok) {
+            setConn({ phase: 'error', message: connSummary(db, jumpServer, r?.error), detail: r?.error })
+            return
+          }
+          setConn({ phase: 'ok', message: r.version })
+          const i = await loadInfo(dbn)
+          // MongoDB connection strings often omit the database (e.g. replica-set
+          // URIs), so queries would hit the empty default db. Auto-pick a real
+          // database so the user sees their data.
+          if (db.kind === 'mongodb' && !dbn && i?.databases?.length) {
+            const pick = i.databases.find((d) => !['admin', 'local', 'config'].includes(d)) ?? i.databases[0]
+            if (pick) {
+              setDbName(pick)
+              await loadInfo(pick)
+            }
+          }
+        },
+        (err) => {
+          const detail = errorText(err)
+          setConn({ phase: 'error', message: connSummary(db, jumpServer, detail), detail })
         }
-      }
-    },
+      ),
     [cfgWith, loadInfo, unlocked, db, jumpServer]
   )
 
+  // One view per database: the workbench keys each DatabaseView by db.id, so a
+  // different database is a fresh mount with fresh state. Resetting query,
+  // result, tree and verdict here as well only ever rewrote initial values.
   useEffect(() => {
-    setQuery(DEFAULT_QUERY[db.kind])
-    setResult(null)
-    setInfo(null)
-    setCollections({})
-    setOpenDbs({})
-    setDbName(db.database)
     void init(db.database)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db.id])
 
-  const test = (): void => void init(dbName)
+  const test = (): void => {
+    setConn({ phase: 'connecting' })
+    void init(dbName)
+  }
 
   const selectDb = (dbn: string): void => {
     setDbName(dbn)

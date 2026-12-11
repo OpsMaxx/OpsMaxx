@@ -207,11 +207,15 @@ export function TriggerModal({
   const [error, setError] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
 
+  // With no bridge there is nothing to ask: no parameters, settled during
+  // render (including the first) rather than a frame later from the effect.
+  const [paramsOf, setParamsOf] = useState<{ bridge?: CicdBridge; id: string; ref: string } | null>(null)
+  if (!paramsOf || paramsOf.bridge !== bridge || paramsOf.id !== connection.id || paramsOf.ref !== pipeline.ref) {
+    setParamsOf({ bridge, id: connection.id, ref: pipeline.ref })
+    if (!bridge) setParams([])
+  }
   useEffect(() => {
-    if (!bridge) {
-      setParams([])
-      return
-    }
+    if (!bridge) return
     let live = true
     void bridge
       .listParams(connection.id, pipeline.ref)

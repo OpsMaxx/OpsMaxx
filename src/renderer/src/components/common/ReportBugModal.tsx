@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { Modal } from './Modal'
 import { bridgeHas } from '../../lib/bridge'
 import { issueUrl } from '../../lib/reportBug'
@@ -64,7 +64,11 @@ export function ReportBugModal(): React.JSX.Element {
   const recording = settings.debugLogEnabled === true
 
   const [bundle, setBundle] = useState<DebugBundle | null>(null)
-  const [failed, setFailed] = useState(false)
+  // A missing bridge is known at the first render, so it is the starting state
+  // rather than something the opening effect discovers and sets.
+  const [failed, setFailed] = useState(
+    () => !bridgeHas(window.opsmaxx?.debug as Record<string, unknown> | undefined, 'build')
+  )
   const [savedPath, setSavedPath] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -73,22 +77,18 @@ export function ReportBugModal(): React.JSX.Element {
   // finished reproducing. It goes through `setSettings` rather than a channel
   // of its own, so main hears about it on the same `data:save` as any other
   // setting and the toggle in Settings cannot disagree with this.
-  const build = useCallback(async (): Promise<void> => {
+  useEffect(() => {
     if (recording) setSettings({ debugLogEnabled: false })
     const api = window.opsmaxx?.debug
-    if (!bridgeHas(api as Record<string, unknown> | undefined, 'build')) {
-      setFailed(true)
-      return
-    }
-    const built = await api?.build().catch(() => null)
-    if (built == null) setFailed(true)
-    else setBundle(built)
-  }, [recording, setSettings])
-
-  useEffect(() => {
-    void build()
-    // Once, on open. `build` closes over `recording`, and rebuilding when that
-    // flips would rebuild the report the act of building just switched off.
+    if (!bridgeHas(api as Record<string, unknown> | undefined, 'build')) return
+    void api?.build()
+      .catch(() => null)
+      .then((built) => {
+        if (built == null) setFailed(true)
+        else setBundle(built)
+      })
+    // Once, on open. This reads `recording`, and rebuilding when that flips
+    // would rebuild the report the act of building just switched off.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

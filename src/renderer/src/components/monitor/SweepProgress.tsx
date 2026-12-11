@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { bridgeOn } from '../../lib/bridge'
 import { clsx } from '../../lib/format'
 import { useApp } from '../../store/app'
@@ -43,21 +43,22 @@ export function SweepProgress({
    * at once would all animate on a sweep nobody asked for — a bar that moves
    * unbidden reads as work the reader caused, which is worse than no bar.
    */
-  const live = useRef(false)
-  live.current = active
+  //
+  // Starting or stopping waiting resets what is shown, in the render that sees
+  // `active` change. Set before the first event so the click changes the
+  // screen in the frame it happened in. Resolving targets and waiting out an
+  // in-flight sweep can take a second on their own, and a button that looks
+  // unpressed for that second is the whole complaint. A late event from a
+  // subscription being torn down cannot leak into the next wait either: that
+  // wait starts by resetting it here.
+  const [shownFor, setShownFor] = useState<boolean | null>(null)
+  if (shownFor !== active) {
+    setShownFor(active)
+    setProgress(active ? { done: 0, total: 0, serverId: null, phase: 'waiting' } : null)
+  }
   useEffect(() => {
-    if (!active) {
-      setProgress(null)
-      return
-    }
-    // Set before the first event so the click changes the screen in the frame
-    // it happened in. Resolving targets and waiting out an in-flight sweep can
-    // take a second on their own, and a button that looks unpressed for that
-    // second is the whole complaint.
-    setProgress({ done: 0, total: 0, serverId: null, phase: 'waiting' })
-    return bridgeOn('fleet.onProgress', window.opsmaxx?.fleet?.onProgress, (p) => {
-      if (live.current) setProgress(p)
-    })
+    if (!active) return
+    return bridgeOn('fleet.onProgress', window.opsmaxx?.fleet?.onProgress, (p) => setProgress(p))
   }, [active])
 
   if (!active) return null

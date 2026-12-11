@@ -124,9 +124,7 @@ const byLayer = (): OpenModal[] =>
  * the bottom for a frame.
  */
 function useModalLayer(priority: number): { layer: number; top: boolean } {
-  const idRef = useRef(0)
-  if (idRef.current === 0) idRef.current = nextModalId++
-  const id = idRef.current
+  const [id] = useState(() => nextModalId++)
   const [, bump] = useState(0)
 
   useEffect(() => {
@@ -194,8 +192,11 @@ function initialFocus(dialog: HTMLElement): HTMLElement {
 function useDialogFocus(ref: RefObject<HTMLDivElement | null>, top: boolean): void {
   // Read during the first render, before any autoFocus inside the dialog runs.
   const [opener] = useState(() => document.activeElement as HTMLElement | null)
+  // Kept current after commit, for the Tab handler, which reads it at keypress.
   const topRef = useRef(top)
-  topRef.current = top
+  useLayoutEffect(() => {
+    topRef.current = top
+  })
 
   useLayoutEffect(() => {
     const dialog = ref.current

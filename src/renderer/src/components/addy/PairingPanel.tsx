@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 import { addyPairLink } from '../../../../shared/addyLink'
 import { AlertTriangle, Check, Copy, Loader2, Smartphone, X } from 'lucide-react'
 import { toast } from '../../store/toast'
@@ -74,18 +74,34 @@ const cleanedSeparator = '.'
  */
 export const PAIRING_WINDOW_MS = 180_000
 
-/** Seconds until `deadline`, ticking once a second; `null` with no deadline. */
-function useSecondsLeft(deadline: number | null): number | null {
+/**
+ * Seconds until `deadline`, ticking once a second; `null` with no deadline.
+ * `onExpire` runs from the tick that reaches 0:00, once.
+ *
+ * The expiry is decided in the tick rather than by an effect watching for a
+ * zero, so the clock that is drawn and the clock that stops the exchange are
+ * the same reading of the same tick.
+ */
+function useSecondsLeft(deadline: number | null, onExpire: () => void): number | null {
   const [now, setNow] = useState(() => Date.now())
+  const expire = useEffectEvent(onExpire)
   useEffect(() => {
     if (deadline === null) return undefined
-    setNow(Date.now())
-    const id = setInterval(() => setNow(Date.now()), 1000)
+    const id = setInterval(() => {
+      const at = Date.now()
+      setNow(at)
+      if (at >= deadline) {
+        clearInterval(id)
+        expire()
+      }
+    }, 1000)
     return () => clearInterval(id)
   }, [deadline])
   if (deadline === null) return null
-  // Clamped: on the render that sets a deadline, `now` is still whenever the
-  // last one stopped ticking.
+  // Clamped: until the first tick, `now` is still whenever the last deadline
+  // stopped ticking. Every deadline is set to a full window from the moment
+  // it is set, so the clamp reads exactly the full window until then, and a
+  // stale `now` can only ever read later than the real one, never sooner.
   return Math.min(PAIRING_WINDOW_MS / 1000, Math.max(0, Math.ceil((deadline - now) / 1000)))
 }
 
@@ -227,7 +243,28 @@ export function PairingPanel({
   /** When the code on screen, the one being joined, or the handover after
    *  "They match" stops being waited for. */
   const [deadline, setDeadline] = useState<number | null>(null)
-  const secondsLeft = useSecondsLeft(deadline)
+
+  /** Stop, and say why. Main is told too, so nothing is left listening. */
+  const stopWith = (why: string): void => {
+    attempt.current++
+    active.current = false
+    setDeadline(null)
+    setBusy(false)
+    void window.opsmaxx?.addy.cancelPairing()
+    setError(why)
+    setStage('failed')
+  }
+
+  // THE CLOCK ON SCREEN IS THE CLOCK. Main's own deadline can run later than
+  // this one — the joiner's second wait starts its own three minutes — so a
+  // countdown left at 0:00 while main kept waiting was a countdown that lied.
+  const secondsLeft = useSecondsLeft(deadline, () =>
+    stopWith(
+      stage === 'showing'
+        ? t('addy.pairing.codeRanOut')
+        : `${t('addy.pairing.joinTimedOut')} ${t('addy.pairing.codeTakenHint')}`
+    )
+  )
   const timeLeft = mss(secondsLeft)
   // The joiner is waiting from Join until the emoji arrive or it fails.
   const waiting = stage === 'joining' && deadline !== null
@@ -294,30 +331,6 @@ export function PairingPanel({
     setStage(stage === 'showing' ? 'choose' : 'joining')
   }
 
-  /** Stop, and say why. Main is told too, so nothing is left listening. */
-  const stopWith = (why: string): void => {
-    attempt.current++
-    active.current = false
-    setDeadline(null)
-    setBusy(false)
-    void window.opsmaxx?.addy.cancelPairing()
-    setError(why)
-    setStage('failed')
-  }
-
-  // THE CLOCK ON SCREEN IS THE CLOCK. Main's own deadline can run later than
-  // this one — the joiner's second wait starts its own three minutes — so a
-  // countdown left at 0:00 while main kept waiting was a countdown that lied.
-  useEffect(() => {
-    if (secondsLeft !== 0) return
-    stopWith(
-      stage === 'showing'
-        ? t('addy.pairing.codeRanOut')
-        : `${t('addy.pairing.joinTimedOut')} ${t('addy.pairing.codeTakenHint')}`
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [secondsLeft])
-
   // LEAVING THE SCREEN ENDS IT, as the screen says. The panel stays mounted
   // while hidden, so without this a code went on working behind another view
   // and the emoji could arrive on a screen nobody was looking at. Only a
@@ -352,13 +365,23 @@ export function PairingPanel({
    * still compares the seven emoji, because a link that joined on arrival
    * would be a link anybody could send you.
    */
-  useEffect(() => {
-    if (!linkedTicket) return
-    attempt.current++
-    setDeadline(null)
-    setTypedTicket(linkedTicket)
-    setError(null)
-    setStage('joining')
+  //
+  // The fields are reset during render, so the screen never paints the old
+  // exchange against the new code. Whatever was in flight is retired in a
+  // layout effect: it runs in the same commit, before any pairing result can
+  // land and be taken for the current exchange.
+  const [filledTicket, setFilledTicket] = useState<string | undefined>(undefined)
+  if (linkedTicket !== filledTicket) {
+    setFilledTicket(linkedTicket)
+    if (linkedTicket) {
+      setDeadline(null)
+      setTypedTicket(linkedTicket)
+      setError(null)
+      setStage('joining')
+    }
+  }
+  useLayoutEffect(() => {
+    if (linkedTicket) attempt.current++
   }, [linkedTicket])
 
   const join = async (): Promise<void> => {

@@ -43,7 +43,10 @@ export function DbShell({ cfg, kind, dbName, onUseDatabase, onSchemaChanged }: P
   const [busy, setBusy] = useState(false)
   const [history, setHistory] = useState<string[]>([])
   const [histIdx, setHistIdx] = useState(-1)
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  // The entries are built when the menu opens, not on every render: their
+  // handlers reach into the input and the scrollback, which only exist to be
+  // touched from an event.
+  const [menu, setMenu] = useState<{ x: number; y: number; entries: MenuEntry[] } | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const nextId = useRef(0)
@@ -194,7 +197,7 @@ export function DbShell({ cfg, kind, dbName, onUseDatabase, onSchemaChanged }: P
       }}
       onContextMenu={(e) => {
         e.preventDefault()
-        setMenu({ x: e.clientX, y: e.clientY })
+        setMenu({ x: e.clientX, y: e.clientY, entries: menuEntries() })
       }}
     >
       <div className="dbshell-scroll" ref={scrollRef}>
@@ -229,7 +232,7 @@ export function DbShell({ cfg, kind, dbName, onUseDatabase, onSchemaChanged }: P
           <Trans i18nKey="databases.shell.hint" components={{ b: <b /> }} />
         </span>
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} entries={menuEntries()} onClose={() => setMenu(null)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={() => setMenu(null)} />}
     </div>
   )
 }

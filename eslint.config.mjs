@@ -69,12 +69,13 @@ export default tseslint.config(
     files: ['src/renderer/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     rules: {
-      // Named, not spread from `recommended`: from plugin v7 that set also
-      // carries the React Compiler diagnostics (refs, set-state-in-effect,
-      // purity, immutability...), 179 findings across 75 files on adoption.
-      // This app does not use the compiler. Adopting those rules is its own
-      // change, not something a version bump should switch on.
-      'react-hooks/rules-of-hooks': 'error',
+      // The full recommended set, including the React Compiler diagnostics
+      // (refs read during render, setState in an effect, impure render,
+      // mutated props/state...). Each of those is a way a component renders
+      // something other than what its state says, and the codebase was brought
+      // to zero findings rather than given suppressions, so a new one is a
+      // regression, not noise.
+      ...reactHooks.configs.recommended.rules,
       // A warning, not an error: a genuinely intentional omission is common
       // enough here that failing the build on it would push people to add the
       // disable comment reflexively, which is how the rule stops meaning

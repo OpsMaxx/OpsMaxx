@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useMemo } from 'react'
 import { Compass, X } from 'lucide-react'
 import { useOnboarding } from '../../store/onboarding'
 import { useNav } from '../../store/nav'
@@ -56,18 +56,13 @@ export function FeatureTipCard(): React.JSX.Element | null {
   const modules = useApp((s) => s.settings.modules)
   const markTipSeen = useOnboarding((s) => s.markTipSeen)
 
-  // Held locally as well as in the store so the card can be shown for the view
-  // the user is ON, and stay put while they read it, rather than vanishing the
-  // instant `markTipSeen` runs.
-  const [shownId, setShownId] = useState<string | null>(null)
-
-  useEffect(() => {
+  // Derived during render. It used to be copied into local state by an effect,
+  // which only ever wrote what this computes — and dismissing, which marks the
+  // tip seen, moves straight on to the next eligible one either way.
+  const tip = useMemo(() => {
     // Never while the walkthrough itself is open: two cards explaining the same
     // screen at once is worse than either alone.
-    if (tourOpen || setupOpen || !hasServer) {
-      setShownId(null)
-      return
-    }
+    if (tourOpen || setupOpen || !hasServer) return undefined
     // The monitor tip belongs to the Monitoring rail only. Written as "the
     // view matches AND, where the view is shared, the rail matches too" rather
     // than as a special case for one id, so a second tip on either rail cannot
@@ -83,24 +78,18 @@ export function FeatureTipCard(): React.JSX.Element | null {
     const seen = new Set(seenTips)
     const eligible = tipsFor(modules)
     const claimedTabs = new Set(eligible.map((t) => t.tab).filter(Boolean))
-    const tip = eligible.find(
+    return eligible.find(
       (t) =>
         t.view === activity &&
         !seen.has(t.id) &&
         (!onSharedView || fleetRail === 'monitor') &&
         (!onSharedView || (t.tab ? t.tab === monitorTab : !claimedTabs.has(monitorTab as never)))
     )
-    setShownId(tip?.id ?? null)
   }, [activity, fleetRail, monitorTab, modules, seenTips, tourOpen, setupOpen, hasServer])
 
-  if (!shownId) return null
-  const tip = tipsFor(modules).find((t) => t.id === shownId)
   if (!tip) return null
 
-  const dismiss = (): void => {
-    setShownId(null)
-    markTipSeen(tip.id)
-  }
+  const dismiss = (): void => markTipSeen(tip.id)
 
   return (
     <div className="tip-card" role="note" aria-label={t(tip.titleKey)}>

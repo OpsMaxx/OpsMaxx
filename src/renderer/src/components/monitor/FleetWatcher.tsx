@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { useApp, useWorkspaceServers } from '../../store/app'
 import { dbConnectConfig } from '../../lib/dbConfig'
 import { useFleet } from '../../store/fleet'
@@ -74,12 +74,18 @@ export function FleetWatcher(): null {
   // server added after mount would alert under its raw UUID instead of the
   // name its owner chose.
   const serversRef = useRef(servers)
-  serversRef.current = servers
   // The same trick, for the same reason: the subscription below is never torn
   // down, so a check renamed after mount would otherwise alert under whatever
   // name it had when this component mounted.
-  const checksRef = useRef(useApp.getState().httpChecks)
-  checksRef.current = useApp((s) => s.httpChecks)
+  const checks = useApp((s) => s.httpChecks)
+  const checksRef = useRef(checks)
+  // Refreshed on every commit, before any effect or event can read them. Not
+  // in the render body: a render React throws away would leave them pointing
+  // at a list that never reached the screen.
+  useLayoutEffect(() => {
+    serversRef.current = servers
+    checksRef.current = checks
+  })
   const enabled = useApp((s) => s.settings.fleetSamplingEnabled)
   const intervalMs = useApp((s) => s.settings.fleetSamplingIntervalMs)
   const dbSamplingEnabled = useApp((s) => s.settings.dbSizeSamplingEnabled)

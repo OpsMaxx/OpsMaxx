@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Lock, Loader2, Pause, Play } from 'lucide-react'
 import { Sparkline } from '../common/Sparkline'
 import { EmptyState } from '../common/EmptyState'
@@ -190,7 +190,11 @@ export function MongoMonitor({
    */
   const t = useT()
   const cfgRef = useRef(cfg)
-  cfgRef.current = cfg
+  // Kept current after each commit rather than during render; the only reader
+  // is the sampling effect, which runs after this.
+  useLayoutEffect(() => {
+    cfgRef.current = cfg
+  })
   const adminCfg = useCallback((): DbConnectConfig => ({ ...cfgRef.current, database: 'admin' }), [])
 
   const [samples, setSamples] = useState<MongoMonitorSample[]>([])
@@ -218,15 +222,21 @@ export function MongoMonitor({
 
   // A connection change throws every reading away. Rates are differences
   // between two samples, and a difference across two different servers is not a
-  // rate of anything.
-  useEffect(() => {
+  // rate of anything. Cleared while rendering the new connection, so its first
+  // frame never draws the old one's readings; the `top` baseline is a ref and
+  // is dropped in an effect, before the restarted sampling loop can read it.
+  const [sampledId, setSampledId] = useState(cfg.id)
+  if (sampledId !== cfg.id) {
+    setSampledId(cfg.id)
     setSamples([])
-    topRef.current = []
     setTop(null)
     setOps(null)
     setStatusError(null)
     setTopError(null)
     setOpsError(null)
+  }
+  useEffect(() => {
+    topRef.current = []
   }, [cfg.id])
 
   const command = useCallback(

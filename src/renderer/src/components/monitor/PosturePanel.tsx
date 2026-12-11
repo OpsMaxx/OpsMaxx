@@ -676,9 +676,14 @@ export function PosturePanel({
   // and one of them closing the other is a worse screen than two buttons.
   const [openRules, setOpenRules] = useState<string | null>(null)
 
-  const load = useCallback(async (): Promise<void> => {
+  // Reads and returns rather than setting state itself, so the mount effect can
+  // apply the result in a `.then` instead of calling setters from its body.
+  const read = useCallback(async (): Promise<{
+    entries: Record<string, Entry>
+    facts: Record<string, HostFacts | null>
+  } | null> => {
     const fleet = window.opsmaxx?.fleet as Record<string, unknown> | undefined
-    if (!bridgeHas(fleet, 'posture')) return
+    if (!bridgeHas(fleet, 'posture')) return null
     const nextEntries: Record<string, Entry> = {}
     const nextFacts: Record<string, HostFacts | null> = {}
 
@@ -712,13 +717,22 @@ export function PosturePanel({
         }
       })
     ])
-    setEntries(nextEntries)
-    setFacts(nextFacts)
+    return { entries: nextEntries, facts: nextFacts }
   }, [servers])
 
+  const show = (r: Awaited<ReturnType<typeof read>>): void => {
+    if (!r) return
+    setEntries(r.entries)
+    setFacts(r.facts)
+  }
+
   useEffect(() => {
-    void load()
-  }, [load])
+    void read().then((r) => {
+      if (!r) return
+      setEntries(r.entries)
+      setFacts(r.facts)
+    })
+  }, [read])
 
   const refresh = async (): Promise<void> => {
     setBusy(true)
@@ -727,7 +741,7 @@ export function PosturePanel({
       // plain sweep does not clear it — so pressing this re-read metrics and
       // skipped posture entirely. See lib/collectNow.
       await collectNow()
-      await load()
+      show(await read())
     } finally {
       setBusy(false)
     }

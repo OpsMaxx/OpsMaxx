@@ -237,11 +237,16 @@ function DeadSession({
    * nothing to add and it would be a pointless round trip.
    */
   const [credential, setCredential] = useState<CredentialShape | null>(null)
+  // Leaving the auth case forgets the answer, during render rather than in the
+  // effect, so the stale note is never painted for a frame first.
+  const asking = fault === 'auth' && !!serverId
+  const [wasAsking, setWasAsking] = useState(asking)
+  if (asking !== wasAsking) {
+    setWasAsking(asking)
+    if (!asking) setCredential(null)
+  }
   useEffect(() => {
-    if (fault !== 'auth' || !serverId) {
-      setCredential(null)
-      return
-    }
+    if (fault !== 'auth' || !serverId) return
     let live = true
     void window.opsmaxx?.ssh
       ?.credentialShape?.(serverId)
@@ -378,7 +383,6 @@ function RealTerminal({
 }): React.JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const zoom = useApp((s) => s.zoomTerminal)
-  const [finding, setFinding] = useState(false)
 
   /**
    * The toolbar's magnifier, which used to be a button with no onClick.
@@ -393,13 +397,35 @@ function RealTerminal({
    * re-selects it, the way every editor's find does.
    */
   const findRequest = useApp((s) => s.findRequest)
-  useEffect(() => {
-    if (!findRequest || !tabId || findRequest.paneId !== tabId) return
-    setFinding(true)
-  }, [findRequest, tabId])
-  const [pending, setPending] = useState<{ text: string; lines: number; full?: boolean } | null>(
-    null
+  const findIsFor = (req: typeof findRequest): boolean => !!req && !!tabId && req.paneId === tabId
+  /**
+   * The open find bar, holding the selection it opened on: what iTerm does,
+   * so selecting an error and hitting find needs no retyping. Read when the
+   * bar is asked for, since the bar only takes it as its starting text.
+   *
+   * A request already standing for this pane opens the bar on mount, or when
+   * the pane id changes, as it always has. A terminal that has just mounted
+   * has no selection yet, so there is no seed to read there.
+   */
+  const [finding, setFinding] = useState<{ seed?: string } | null>(() =>
+    findIsFor(findRequest) ? {} : null
   )
+  const [findTab, setFindTab] = useState(tabId)
+  if (findTab !== tabId) {
+    setFindTab(tabId)
+    if (findIsFor(findRequest)) setFinding({})
+  }
+  /**
+   * A paste waiting on the user. `bracketed` is read from the shell as the
+   * paste arrives, since it decides whether pasting runs anything; it used to
+   * be read from the terminal during render.
+   */
+  const [pending, setPending] = useState<{
+    text: string
+    lines: number
+    full?: boolean
+    bracketed: boolean
+  } | null>(null)
   /**
    * Restored from the last run and not yet dialled.
    *
@@ -422,8 +448,8 @@ function RealTerminal({
     useTerminalSession(
       transport,
       hostRef,
-      () => setFinding(true),
-      (text, lines) => setPending({ text, lines }),
+      (seed) => setFinding({ seed }),
+      (text, lines, bracketed) => setPending({ text, lines, bracketed }),
       tabId,
       dormant,
       setPendingImage
@@ -435,7 +461,25 @@ function RealTerminal({
   // Only a LIVE session is a target: a dead or dormant one would take the
   // confirmed text and drop it.
   useTerminalPasteRequest(tabId, !dead && !dormant, (text) =>
-    setPending({ text, lines: text.split('\n').length, full: true })
+    setPending({
+      text,
+      lines: text.split('\n').length,
+      full: true,
+      bracketed: termRef.current?.modes.bracketedPasteMode ?? false
+    })
+  )
+
+  // A find request for this pane, from the toolbar's magnifier. Watched on
+  // the store rather than on a render, so the selection is read in the same
+  // moment the request lands.
+  useEffect(
+    () =>
+      useApp.subscribe((s, prev) => {
+        const req = s.findRequest
+        if (req === prev.findRequest || !req || !tabId || req.paneId !== tabId) return
+        setFinding({ seed: termRef.current?.getSelection() || undefined })
+      }),
+    [tabId, termRef]
   )
 
   /**
@@ -617,9 +661,7 @@ function RealTerminal({
           text={pending.text}
           lines={pending.lines}
           full={pending.full}
-          // Read when the dialog renders, from the shell as it is now: this is
-          // what decides whether pasting runs anything.
-          bracketed={termRef.current?.modes.bracketedPasteMode ?? false}
+          bracketed={pending.bracketed}
           local={transport.serverId === undefined}
           server={transport.title}
           onCancel={() => setPending(null)}
@@ -650,11 +692,9 @@ function RealTerminal({
           search={searchRef}
           // Re-focus and re-select when asked again while already open.
           focusNonce={findRequest?.nonce}
-          // What iTerm does: a selection becomes the thing you are looking
-          // for, so selecting an error and hitting find needs no retyping.
-          seed={termRef.current?.getSelection() || undefined}
+          seed={finding.seed}
           onClose={() => {
-            setFinding(false)
+            setFinding(null)
             termRef.current?.focus()
           }}
         />

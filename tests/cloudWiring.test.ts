@@ -190,7 +190,7 @@ describe('detection can be asked again', () => {
     // it. Asserting both: passing it through but never setting it is the state
     // this test first caught.
     expect(fields).toMatch(/cloud\.detect\(provider, force\)/)
-    expect(fields).toMatch(/onRetry=\{\(\) => void detect\(true\)\}/)
+    expect(fields).toMatch(/onRetry=\{\(\) => \{\s*setDetection\(NOT_CHECKED\)\s*void detect\(true\)\s*\}\}/)
   })
 })
 

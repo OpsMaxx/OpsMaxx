@@ -627,23 +627,14 @@ export function AiAccessGroups(): React.JSX.Element {
   }
   useEffect(load, [])
 
-  // Somebody sent the user here to look at one particular group — open it,
-  // rather than dropping them on whichever group happened to be selected.
-  //
-  // Through selectGroup, not setSelectedId: a deep link is no more entitled to
-  // throw away unsaved edits than a card click is. If there are any, the same
-  // Save / Discard / Keep editing row appears and the link waits behind it.
-  // Held in a ref so this does not have to list selectGroup as a dependency
-  // and re-run on every render.
-  useEffect(() => {
-    if (!focusGroupId) return
-    selectGroupRef.current(focusGroupId)
-    clearAiGroup()
-  }, [focusGroupId, clearAiGroup])
-
-  useEffect(() => {
+  // The editor's working copy restarts from what is stored whenever the
+  // selection or the stored list changes. Done during render: from an effect,
+  // the first frame after a reload compared the old draft with the new list.
+  const [draftOf, setDraftOf] = useState({ selectedId, groups })
+  if (draftOf.selectedId !== selectedId || draftOf.groups !== groups) {
+    setDraftOf({ selectedId, groups })
     setDraft(groups.find((g) => g.id === selectedId) ?? null)
-  }, [selectedId, groups])
+  }
 
   const stored = useMemo(() => groups.find((g) => g.id === selectedId) ?? null, [groups, selectedId])
   // The card for the group being edited renders from `draft`, so every keystroke
@@ -662,6 +653,21 @@ export function AiAccessGroups(): React.JSX.Element {
   useEffect(() => {
     selectGroupRef.current = selectGroup
   })
+
+  // Somebody sent the user here to look at one particular group — open it,
+  // rather than dropping them on whichever group happened to be selected.
+  //
+  // Through selectGroup, not setSelectedId: a deep link is no more entitled to
+  // throw away unsaved edits than a card click is. If there are any, the same
+  // Save / Discard / Keep editing row appears and the link waits behind it.
+  // Held in a ref so this does not have to list selectGroup as a dependency
+  // and re-run on every render. Declared after the effect that refreshes the
+  // ref, so it reads this render's selectGroup and not the previous one's.
+  useEffect(() => {
+    if (!focusGroupId) return
+    selectGroupRef.current(focusGroupId)
+    clearAiGroup()
+  }, [focusGroupId, clearAiGroup])
 
   // Was window.prompt(), which Electron does not implement: the button threw
   // and nothing happened at all. Naming it in place also puts the new group's

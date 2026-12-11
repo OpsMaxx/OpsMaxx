@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AlertTriangle, FileUp, ShieldAlert, Upload } from 'lucide-react'
 import { Field, Modal } from '../common/Modal'
 import { VpnProfileForm } from './VpnProfileForm'
@@ -32,6 +32,11 @@ const TITLE: Record<ImportableVpnKind, MessageKey> = {
   wireguard: 'vpn.import.titleWireguard',
   openvpn: 'vpn.import.titleOpenvpn',
   frp: 'vpn.import.titleFrp'
+}
+
+/** An older preload has no import bridge; then nothing is parsed at all. */
+function canParse(): boolean {
+  return bridgeHas(window.opsmaxx?.vpn as Record<string, unknown> | undefined, 'import')
 }
 
 interface VpnImportModalProps {
@@ -91,24 +96,40 @@ export function VpnImportModal({ kind, onClose }: VpnImportModalProps): React.JS
   const fileInput = useRef<HTMLInputElement>(null)
   // Read, not tracked: once the user names the profile, a later re-parse must
   // not fight them for the field.
+  // Refreshed after each commit rather than during render, where a render
+  // React then discards could have left a value that never reached the screen.
   const touched = useRef(false)
-  touched.current = nameTouched
+  useLayoutEffect(() => {
+    touched.current = nameTouched
+  })
 
   // Parsing is pure in main — no process, no network — so re-running it while
   // the user edits costs nothing but IPC. Debounced enough to collapse a paste.
+  //
+  // What a new input means for the screen right away (no report for an empty
+  // box, "checking" for a parse about to start) is settled during render, so
+  // the frame that shows the new text never shows the old verdict beside it.
+  // A discovered profile arrives already parsed: main did it during the scan
+  // and its report is what is on screen. There is nothing to re-parse here,
+  // because the text deliberately never crossed IPC.
+  const [parsedFor, setParsedFor] = useState({ text, kind, baseDir, pending })
+  if (
+    parsedFor.text !== text ||
+    parsedFor.kind !== kind ||
+    parsedFor.baseDir !== baseDir ||
+    parsedFor.pending !== pending
+  ) {
+    setParsedFor({ text, kind, baseDir, pending })
+    if (!pending) {
+      if (!text.trim()) setReport(null)
+      else if (canParse()) setParsing(true)
+    }
+  }
   useEffect(() => {
-    // A discovered profile arrives already parsed: main did it during the scan
-    // and its report is what is on screen. There is nothing to re-parse here,
-    // because the text deliberately never crossed IPC.
     if (pending) return
     const body = text.trim()
-    if (!body) {
-      setReport(null)
-      return
-    }
-    if (!bridgeHas(window.opsmaxx?.vpn as Record<string, unknown> | undefined, 'import')) return
+    if (!body || !canParse()) return
     let live = true
-    setParsing(true)
     const timer = setTimeout(() => {
       void window.opsmaxx?.vpn.import(kind, body, baseDir).then((r) => {
         if (!live) return

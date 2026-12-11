@@ -184,9 +184,9 @@ export function SessionAccess({
   // Only once the prop has caught up with it: a reload that set off before
   // main answered carries the old list, and dropping `held` for that would
   // put the old list back on screen and under the next click.
-  useEffect(() => {
-    if (held && held.join() === propReach) setHeld(null)
-  }, [held, propReach])
+  // Dropped during render, so the frame that receives the caught-up prop does
+  // not first paint from `held`.
+  if (held && held.join() === propReach) setHeld(null)
   const granted = held ?? session.workspaces.map((w) => w.id)
   // Everything below that reads the session's reach re-reads when it moves.
   const reach = granted.join()

@@ -792,11 +792,32 @@ export function CapacityPanel({ servers }: { servers: Server[] }): React.JSX.Ele
   const selected = servers.find((s) => s.id === serverId) ?? null
   const trends = bridge()?.trends
 
+  // A new server, window or Refresh is a new read: "reading" goes up, and an
+  // earlier failure comes down, in the render that asks for it. Set from the
+  // effect, the first frame for a new host painted with neither.
+  const [readFor, setReadFor] = useState<{
+    trends: typeof trends
+    serverId: string
+    days: number
+    nonce: number
+  } | null>(null)
+  if (
+    readFor === null ||
+    readFor.trends !== trends ||
+    readFor.serverId !== serverId ||
+    readFor.days !== days ||
+    readFor.nonce !== nonce
+  ) {
+    setReadFor({ trends, serverId, days, nonce })
+    if (typeof trends === 'function' && serverId !== '') {
+      setLoading(true)
+      setFailed(false)
+    }
+  }
+
   useEffect(() => {
     if (typeof trends !== 'function' || serverId === '') return
     const mine = ++generation.current
-    setLoading(true)
-    setFailed(false)
     void trends(serverId, days)
       .then((r) => {
         if (generation.current !== mine) return

@@ -75,10 +75,10 @@ function TabPane({
   // `TabView`, not `PanelView`: this runs for every kind of tab, including the
   // RDP one whose only view is 'desktop'. The pane styles below stay on
   // `PanelView`, because by the time they are called the tab is an SSH one.
+  // Added while rendering, so the view being switched to is mounted in the
+  // same frame it is shown rather than one frame after.
   const [visited, setVisited] = useState<Set<TabView>>(() => new Set([tab.view]))
-  useEffect(() => {
-    setVisited((v) => (v.has(tab.view) ? v : new Set(v).add(tab.view)))
-  }, [tab.view])
+  if (!visited.has(tab.view)) setVisited(new Set(visited).add(tab.view))
 
   const paneStyle = (view: PanelView): React.CSSProperties => ({
     display: tab.view === view ? 'flex' : 'none',

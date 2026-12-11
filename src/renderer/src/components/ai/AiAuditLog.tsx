@@ -78,9 +78,8 @@ export function AiAuditLog(): React.JSX.Element {
   // Changing workspace can strip out the currently-selected server; drop back
   // to "All servers" rather than silently filtering on a server that is no
   // longer a valid option for the chosen workspace.
-  useEffect(() => {
-    if (server !== ALL && !serverOptions.includes(server)) setServer(ALL)
-  }, [serverOptions, server])
+  // Adjusted during render, so the filter never runs a frame on the stale one.
+  if (server !== ALL && !serverOptions.includes(server)) setServer(ALL)
 
   const filtered = useMemo(() => {
     const fromMs = from ? startOfLocalDay(from) : null

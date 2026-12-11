@@ -73,9 +73,12 @@ export function useServerMetrics(
   interactive = false
 ): LiveMetrics {
   const real = server.demo === false
-  const ref = useRef<LiveMetrics>(initial(server))
+  // What renders is state; `ref` is the polls' working copy, so each sample
+  // builds on the last one even before React has re-rendered with it. Returning
+  // the ref itself handed render a value React could not see change.
+  const [metrics, setMetrics] = useState(() => initial(server))
+  const ref = useRef<LiveMetrics>(metrics)
   const net = useRef<{ rx: number; tx: number; t: number } | null>(null)
-  const [, tick] = useState(0)
 
   useEffect(() => {
     if (!active) return
@@ -179,7 +182,7 @@ export function useServerMetrics(
         } else {
           ref.current = { ...s, error: res?.error ?? 'unavailable', loading: false }
         }
-        tick((n) => n + 1)
+        setMetrics(ref.current)
       }
       // Chained rather than on a fixed interval: when a link is slow, an
       // interval queues polls faster than they finish, and each queued poll is
@@ -220,7 +223,7 @@ export function useServerMetrics(
         rxHistory: push(s.rxHistory, rx),
         txHistory: push(s.txHistory, tx)
       }
-      tick((n) => n + 1)
+      setMetrics(ref.current)
     }, 1000)
     return () => {
       alive = false
@@ -229,5 +232,5 @@ export function useServerMetrics(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, real, server.id, interactive])
 
-  return ref.current
+  return metrics
 }

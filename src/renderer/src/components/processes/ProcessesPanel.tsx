@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Play, Plus, RotateCw, Square, Trash2 } from 'lucide-react'
 import { EmptyState } from '../common/EmptyState'
 import { clsx } from '../../lib/format'
@@ -85,7 +85,7 @@ const emptyDraft = (): ProcessDraft => ({
 
 export function ProcessesPanel(): React.JSX.Element {
   const t = useT()
-  const bridge = useMemo(processBridge, [])
+  const bridge = useMemo(() => processBridge(), [])
   // `null` until the first read lands. An empty array here renders "No
   // processes yet", which is a claim about what is running under supervision --
   // made, before the fix, about a list nobody had fetched. The missing-bridge
@@ -103,22 +103,34 @@ export function ProcessesPanel(): React.JSX.Element {
 
   // Held in a ref so the polling effect does not re-subscribe every time the
   // open row changes, which would restart the interval on each keystroke.
+  // Kept current by a layout effect rather than assigned in render, so a render
+  // React discards cannot point the poll at a row that never opened. Layout
+  // effects run before the passive ones, so the re-read below that an `openId`
+  // change triggers already sees the new row.
   const openRef = useRef<string | null>(null)
-  openRef.current = openId
+  useLayoutEffect(() => {
+    openRef.current = openId
+  }, [openId])
 
-  const refresh = useCallback(async (): Promise<void> => {
-    if (!bridge) return
-    try {
-      const [list, statuses] = await Promise.all([bridge.list(), bridge.status()])
-      setRows(list)
-      setStatus(Object.fromEntries(statuses.map((s) => [s.id, s])))
-      const open = openRef.current
-      // One capped page, and only for the row that is actually open. A closed
-      // drawer costs nothing.
-      setLogs(open ? await bridge.logs(open, PROCESS_LOG_PAGE) : [])
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    }
+  // A promise chain rather than awaits, so every setter runs in a callback when
+  // the answer lands -- which is also when they ran before -- and the effects
+  // below can call it without setting state from their own bodies.
+  const refresh = useCallback((): Promise<void> => {
+    if (!bridge) return Promise.resolve()
+    return Promise.resolve()
+      .then(() => Promise.all([bridge.list(), bridge.status()]))
+      .then(([list, statuses]) => {
+        setRows(list)
+        setStatus(Object.fromEntries(statuses.map((s) => [s.id, s])))
+        const open = openRef.current
+        // One capped page, and only for the row that is actually open. A closed
+        // drawer costs nothing.
+        return open ? bridge.logs(open, PROCESS_LOG_PAGE) : []
+      })
+      .then((page) => setLogs(page))
+      .catch((e: unknown) => {
+        setError(e instanceof Error ? e.message : String(e))
+      })
   }, [bridge])
 
   useEffect(() => {

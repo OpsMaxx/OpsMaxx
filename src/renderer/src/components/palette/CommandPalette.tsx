@@ -309,8 +309,6 @@ export function CommandPalette(): React.JSX.Element {
       .map((r) => r.c)
   }, [q, commands])
 
-  useEffect(() => setIdx(0), [q])
-
   const exec = (c?: Cmd): void => {
     if (!c) return
     c.run()
@@ -330,9 +328,6 @@ export function CommandPalette(): React.JSX.Element {
     }
   }
 
-  // group rendering
-  let lastGroup = ''
-
   return (
     <div className="palette-scrim">
       <div className="palette" ref={ref}>
@@ -341,7 +336,11 @@ export function CommandPalette(): React.JSX.Element {
           <input
             ref={inputRef}
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              // A new query is a new list; the cursor starts at its best match.
+              setQ(e.target.value)
+              setIdx(0)
+            }}
             onKeyDown={onKey}
             placeholder={t('palette.placeholder')}
           />
@@ -350,8 +349,8 @@ export function CommandPalette(): React.JSX.Element {
         <div className="palette-list">
           {filtered.length === 0 && <div className="palette-empty">{t('palette.noResults', { query: q })}</div>}
           {filtered.map((c, i) => {
-            const showGroup = c.group !== lastGroup
-            lastGroup = c.group
+            // A header wherever the group changes from the row above.
+            const showGroup = c.group !== (i === 0 ? '' : filtered[i - 1].group)
             return (
               <div key={c.id}>
                 {showGroup && <div className="palette-group">{c.group}</div>}

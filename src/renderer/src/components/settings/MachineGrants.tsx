@@ -54,20 +54,19 @@ function granted(t: Translate, at: string | undefined): string {
 export function MachineGrants(): React.JSX.Element {
   const t = useT()
   const [rows, setRows] = useState<MachineGrantView[] | null>(null)
-  const [unavailable, setUnavailable] = useState(false)
+  // Whether this build has the bridge at all is fixed for the life of the
+  // window, so it is read once rather than discovered by the first load.
+  const [unavailable] = useState(() => typeof grantsBridge()?.machineGrants !== 'function')
 
-  const load = useCallback(async (): Promise<void> => {
+  const load = useCallback((): Promise<void> => {
     const list = grantsBridge()?.machineGrants
-    if (typeof list !== 'function') {
-      setUnavailable(true)
-      return
-    }
-    const [grants, targets] = await Promise.all([
-      list(),
-      window.opsmaxx?.backup?.destinations?.() ?? Promise.resolve(null)
-    ])
-    const destinations: GrantDestination[] = targets?.destinations ?? []
-    setRows(grants.map((g) => machineGrantView(g, destinations)))
+    if (typeof list !== 'function') return Promise.resolve()
+    return Promise.all([list(), window.opsmaxx?.backup?.destinations?.() ?? Promise.resolve(null)]).then(
+      ([grants, targets]) => {
+        const destinations: GrantDestination[] = targets?.destinations ?? []
+        setRows(grants.map((g) => machineGrantView(g, destinations)))
+      }
+    )
   }, [])
 
   useEffect(() => {

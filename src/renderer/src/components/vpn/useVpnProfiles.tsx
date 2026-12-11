@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ChevronRight, Loader2, Pencil, Power, ScrollText, Trash2 } from 'lucide-react'
 import { Modal } from '../common/Modal'
 import { useApp, useWorkspaceVpns } from '../../store/app'
@@ -555,7 +555,11 @@ export function useVpnProfiles(): VpnProfiles {
       action
     )
   }
-  reportRef.current = report
+  // After each commit, not during render. A layout effect, so it is in place
+  // before the status subscription above first runs.
+  useLayoutEffect(() => {
+    reportRef.current = report
+  })
 
   const stop = useCallback(async (p: VpnProfile, cancelling = false): Promise<void> => {
     setBusy((b) => ({ ...b, [p.id]: true }))

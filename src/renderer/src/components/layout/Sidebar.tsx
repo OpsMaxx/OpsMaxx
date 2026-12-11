@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useState } from 'react'
 import { Plus, FolderPlus, Network, Download } from 'lucide-react'
 import { useApp } from '../../store/app'
 import { clsx } from '../../lib/format'
@@ -41,19 +41,21 @@ export function Sidebar(): React.JSX.Element | null {
   const addMonitorGroup = useApp((s) => s.addMonitorGroup)
   const vaultUnlocked = useVault((s) => s.unlocked)
   const addVaultEntry = useVault((s) => s.addEntry)
-  const dragging = useRef(false)
+  // State rather than a ref: it styles the resizer, and a ref only reached the
+  // class on whatever render happened next — so it lingered after a release.
+  const [dragging, setDragging] = useState(false)
 
   const onMouseDown = useCallback(
     (e: React.MouseEvent) => {
       e.preventDefault()
-      dragging.current = true
+      setDragging(true)
       const startX = e.clientX
       const startW = width
       const move = (ev: MouseEvent): void => {
-        if (dragging.current) setWidth(startW + (ev.clientX - startX))
+        setWidth(startW + (ev.clientX - startX))
       }
       const up = (): void => {
-        dragging.current = false
+        setDragging(false)
         document.removeEventListener('mousemove', move)
         document.removeEventListener('mouseup', up)
       }
@@ -153,7 +155,7 @@ export function Sidebar(): React.JSX.Element | null {
       </div>
 
       <div
-        className={clsx('resizer', dragging.current && 'dragging')}
+        className={clsx('resizer', dragging && 'dragging')}
         onMouseDown={onMouseDown}
       />
     </aside>

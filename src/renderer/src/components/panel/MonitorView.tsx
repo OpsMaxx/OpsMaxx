@@ -41,6 +41,57 @@ const execTargetFor = (server: Server): ReturnType<typeof sshTargetFor> =>
     ? (LOCAL_TARGET as unknown as ReturnType<typeof sshTargetFor>)
     : sshTargetFor(server)
 
+// At module scope: declared inside MonitorView it was a new component type on
+// every render, so each card unmounted and remounted with every sample.
+function Metric({
+  label,
+  icon,
+  value,
+  history,
+  cores
+}: {
+  label: string
+  icon: React.ReactNode
+  value: number
+  history: number[]
+  /** Per-core percentages, for the CPU card only. */
+  cores?: number[] | null
+}): React.JSX.Element {
+  return (
+    <div className="metric-card">
+      <div className="m-head">
+        <span className="row">
+          {icon} {label}
+        </span>
+      </div>
+      <div className="m-value">
+        {value.toFixed(0)}
+        <small>%</small>
+      </div>
+      <div className={clsx('bar', level(value))}>
+        <span style={{ width: `${value}%` }} />
+      </div>
+      <Sparkline data={history} max={100} height={40} color={`var(--${level(value)})`} />
+      {/* Per core, under the aggregate that names the card.
+          One core pinned at 88% on an eight-core box is 11% of the machine.
+          The headline says 11 and is right; without these ticks a person
+          watching htop sees the 88 and concludes the headline is broken. Both
+          numbers are true and they answer different questions. */}
+      {cores !== undefined && cores !== null && cores.length > 1 && (
+        <div className="row" style={{ gap: 2, marginTop: 6 }} title={cores.map((c, i) => `cpu${i}: ${c.toFixed(0)}%`).join('\n')}>
+          {cores.map((c, i) => (
+            <span
+              key={i}
+              className={clsx('core-tick', level(c))}
+              style={{ height: `${Math.max(2, Math.round(c / 8) + 2)}px` }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function MonitorView({
   server,
   visible = true
@@ -175,53 +226,6 @@ export function MonitorView({
         [t('panel.monitor.info.privateIp'), '—'],
         [t('panel.monitor.info.latency'), '—']
       ]
-
-  const Metric = ({
-    label,
-    icon,
-    value,
-    history,
-    cores
-  }: {
-    label: string
-    icon: React.ReactNode
-    value: number
-    history: number[]
-    /** Per-core percentages, for the CPU card only. */
-    cores?: number[] | null
-  }): React.JSX.Element => (
-    <div className="metric-card">
-      <div className="m-head">
-        <span className="row">
-          {icon} {label}
-        </span>
-      </div>
-      <div className="m-value">
-        {value.toFixed(0)}
-        <small>%</small>
-      </div>
-      <div className={clsx('bar', level(value))}>
-        <span style={{ width: `${value}%` }} />
-      </div>
-      <Sparkline data={history} max={100} height={40} color={`var(--${level(value)})`} />
-      {/* Per core, under the aggregate that names the card.
-          One core pinned at 88% on an eight-core box is 11% of the machine.
-          The headline says 11 and is right; without these ticks a person
-          watching htop sees the 88 and concludes the headline is broken. Both
-          numbers are true and they answer different questions. */}
-      {cores !== undefined && cores !== null && cores.length > 1 && (
-        <div className="row" style={{ gap: 2, marginTop: 6 }} title={cores.map((c, i) => `cpu${i}: ${c.toFixed(0)}%`).join('\n')}>
-          {cores.map((c, i) => (
-            <span
-              key={i}
-              className={clsx('core-tick', level(c))}
-              style={{ height: `${Math.max(2, Math.round(c / 8) + 2)}px` }}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  )
 
   /**
    * What was read ABOUT the host rather than sampled from it.

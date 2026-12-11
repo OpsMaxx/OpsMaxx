@@ -846,11 +846,17 @@ function InterfaceKeyField({
 
   // Live `wg pubkey` while the user pastes. Cheap enough to run on a settled
   // keystroke and the only way the field is worth having.
+  //
+  // A key that is not a key has no public half: that is cleared during render,
+  // including on the first one, so a stale public key is never drawn beside it.
+  const [derivedFor, setDerivedFor] = useState<{ privateKey: string; derive: boolean } | null>(null)
+  const derive = shaped && canDerive
+  if (derivedFor?.privateKey !== privateKey || derivedFor.derive !== derive) {
+    setDerivedFor({ privateKey, derive })
+    if (!derive) setPublicKey('')
+  }
   useEffect(() => {
-    if (!shaped || !canDerive) {
-      setPublicKey('')
-      return
-    }
+    if (!shaped || !canDerive) return
     let live = true
     const timer = setTimeout(() => {
       void window.opsmaxx?.vpn.wireguardPublicKey(privateKey).then((r) => {

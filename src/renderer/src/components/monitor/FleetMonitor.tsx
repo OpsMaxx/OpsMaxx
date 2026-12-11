@@ -319,13 +319,17 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
   // us: it closes on Escape from anywhere, and moving focus when the keystroke
   // came from somewhere else would be a worse bug than leaving it. Here the
   // key arrived inside the popover, so the trigger is where focus belongs.
-  const dismissOnEscape =
-    (close: () => void, trigger: React.RefObject<HTMLButtonElement | null>) =>
-    (e: React.KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
-      close()
-      trigger.current?.focus()
-    }
+  // Takes the event itself rather than returning a handler: building the
+  // handler in JSX passed the trigger ref through a call made during render.
+  const dismissOnEscape = (
+    e: React.KeyboardEvent,
+    close: () => void,
+    trigger: React.RefObject<HTMLButtonElement | null>
+  ): void => {
+    if (e.key !== 'Escape') return
+    close()
+    trigger.current?.focus()
+  }
   // Item 43. Held in nav for the same reason the tab is: the failed-unit list
   // that sets it is several components away from the panel that consumes it.
   const logTailJump = useNav((s) => s.logTailJump)
@@ -666,7 +670,7 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
             <div
               className="mon-pop-host"
               ref={moreHost}
-              onKeyDown={dismissOnEscape(() => setMoreOpen(false), moreBtn)}
+              onKeyDown={(e) => dismissOnEscape(e, () => setMoreOpen(false), moreBtn)}
             >
               <button
                 ref={moreBtn}
@@ -710,7 +714,7 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
             <div
               className="mon-pop-host"
               ref={offHost}
-              onKeyDown={dismissOnEscape(() => setOffOpen(false), offBtn)}
+              onKeyDown={(e) => dismissOnEscape(e, () => setOffOpen(false), offBtn)}
             >
               <button
                 ref={offBtn}
@@ -759,7 +763,7 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
           unmounted would re-read it on every visit while the chip that sent you
           here already knew the answer. */}
       <div style={show('alerts')}>
-        <AlertsPanel />
+        <AlertsPanel active={!hidden && rail !== 'operations' && activeTab === 'alerts'} />
       </div>
 
       {moduleEnabled(modules, 'fleetSearch') && (
@@ -769,7 +773,11 @@ export function FleetMonitor({ hidden = false }: { hidden?: boolean }): React.JS
       )}
       {moduleEnabled(modules, 'inventory') && (
         <div style={show('inventory')}>
-          <InventoryPanel servers={servers} onOpen={(id) => openServerTab(id, 'monitor')} />
+          <InventoryPanel
+            servers={servers}
+            onOpen={(id) => openServerTab(id, 'monitor')}
+            active={!hidden && rail !== 'operations' && activeTab === 'inventory'}
+          />
         </div>
       )}
       {moduleEnabled(modules, 'access') && (

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Auth, HttpRequest, Id, RouteKey } from '../../../../../shared/apiModel'
 import { resolveTemplate, type VariableScopeChain } from '../../../../../shared/apiVariables'
 import { autoHeadersFor } from '../../../../../shared/autoHeaders'
@@ -95,8 +95,12 @@ export function HttpRequestPane({ tabId }: HttpRequestPaneProps): React.JSX.Elem
   const push = useToasts((s) => s.push)
   const t = useT()
 
+  // Read by the fix listener when a fix arrives; refreshed after each commit
+  // rather than written during render.
   const reqRef = useRef(req)
-  reqRef.current = req
+  useLayoutEffect(() => {
+    reqRef.current = req
+  })
 
   const onChange = useCallback((next: HttpRequest) => updateDraft(tabId, next), [tabId, updateDraft])
 

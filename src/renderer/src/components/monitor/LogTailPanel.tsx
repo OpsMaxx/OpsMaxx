@@ -131,11 +131,12 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
   // on every selection change is a lot of exec channels for an autocomplete.
   const [units, setUnits] = useState<UnitChoice[]>([])
   const unitHost = eligible.find((s) => selected.has(s.id))
+  // Emptied in the render that leaves units or loses the host, not by the
+  // effect after it: the picker never paints the old host's list for a frame.
+  // The same holds for containers and files below.
+  if ((kind !== 'unit' || !unitHost) && units.length > 0) setUnits([])
   useEffect(() => {
-    if (kind !== 'unit' || !unitHost) {
-      setUnits([])
-      return
-    }
+    if (kind !== 'unit' || !unitHost) return
     let live = true
     void (window.opsmaxx?.logtail as { units?: (cfg: unknown) => Promise<{ ok: boolean; units: UnitChoice[] }> })
       ?.units?.(cfgFor(unitHost))
@@ -164,11 +165,9 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
   // the other gets "No such container", which is a correct answer to a question
   // they did not mean to ask.
   const [containers, setContainers] = useState<string[]>([])
+  if ((kind !== 'container' || !unitHost) && containers.length > 0) setContainers([])
   useEffect(() => {
-    if (kind !== 'container' || !unitHost) {
-      setContainers([])
-      return
-    }
+    if (kind !== 'container' || !unitHost) return
     let live = true
     void (
       window.opsmaxx?.docker as
@@ -352,10 +351,13 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
 
   // A jump from the failed-unit list: adopt its unit and host, then tail. The
   // point of the jump is that it lands on lines, not on a filled-in form.
-  const lastJump = useRef(0)
-  useEffect(() => {
-    if (!jump || jump.nonce === lastJump.current) return
-    lastJump.current = jump.nonce
+  //
+  // Two halves. The form adopts the jump during render, so it is filled in the
+  // frame the jump arrives; starting the tail is a call to main, so it stays in
+  // the effect, deduplicated by nonce exactly as before.
+  const [adoptedJump, setAdoptedJump] = useState(0)
+  if (jump && jump.nonce !== adoptedJump) {
+    setAdoptedJump(jump.nonce)
     setKind(jump.kind)
     setTarget(jump.target)
     setSelected(new Set([jump.serverId]))
@@ -364,6 +366,11 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
     // the form is left as the operator had it rather than cleared.
     if (jump.priority !== undefined) setPriority(jump.priority)
     if (jump.since !== undefined) setSince(jump.since)
+  }
+  const lastJump = useRef(0)
+  useEffect(() => {
+    if (!jump || jump.nonce === lastJump.current) return
+    lastJump.current = jump.nonce
     void begin(
       {
         kind: jump.kind,
@@ -380,11 +387,9 @@ export function LogTailPanel({ servers, jump }: { servers: Server[]; jump?: LogT
   // other two: a path typed from memory is how you tail something that is not
   // there and wait for a file that will never appear.
   const [files, setFiles] = useState<string[]>([])
+  if ((kind !== 'file' || !unitHost) && files.length > 0) setFiles([])
   useEffect(() => {
-    if (kind !== 'file' || !unitHost) {
-      setFiles([])
-      return
-    }
+    if (kind !== 'file' || !unitHost) return
     let live = true
     void (
       window.opsmaxx?.logtail as

@@ -74,7 +74,13 @@ function RowTags({ tags }: { tags: string[] }): React.JSX.Element | null {
   const ref = useRef<HTMLSpanElement>(null)
   const tagsKey = tags.join('\n')
   // More room, or different tags, could fit more: start over from the top.
-  useLayoutEffect(() => setShown(ROW_TAGS), [tagsKey])
+  // Different tags restart during render, so the new list is first measured
+  // from ROW_TAGS rather than from the old list's count.
+  const [measuredKey, setMeasuredKey] = useState(tagsKey)
+  if (measuredKey !== tagsKey) {
+    setMeasuredKey(tagsKey)
+    setShown(ROW_TAGS)
+  }
   useEffect(() => {
     const row = ref.current?.parentElement
     if (!row || typeof ResizeObserver === 'undefined') return

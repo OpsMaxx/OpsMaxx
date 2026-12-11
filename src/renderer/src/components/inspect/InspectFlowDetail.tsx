@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Eye, EyeOff, X } from 'lucide-react'
 import { clsx } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -26,11 +26,14 @@ export function InspectFlowDetail({
   const [revealed, setRevealed] = useState(false)
 
   // A new flow is a new body: showing the previous one's while the next loads
-  // is how someone ends up reading the wrong request.
-  useEffect(() => {
+  // is how someone ends up reading the wrong request. Reset while rendering
+  // the new flow, so not even its first frame shows the old tab.
+  const [flowId, setFlowId] = useState(flow.id)
+  if (flowId !== flow.id) {
+    setFlowId(flow.id)
     setTab('response')
     setRevealed(false)
-  }, [flow.id])
+  }
 
   const headers = tab === 'request' ? flow.request.headers : (flow.responseHeaders ?? [])
   const hasSensitive = headers.some((h) => maskHeaderValue(h.name, h.value, false) !== h.value)
@@ -96,7 +99,9 @@ export function InspectFlowDetail({
 
       <section style={{ padding: 'var(--sp-2)' }}>
         <h3 style={{ margin: '8px 0' }}>{t('inspect.detail.body')}</h3>
-        <BodyView flow={flow} side={tab} />
+        {/* Keyed, so another flow or side is a fresh body with no pages from
+            the last one, and a page still in flight for it lands nowhere. */}
+        <BodyView key={`${flow.id}:${tab}`} flow={flow} side={tab} />
       </section>
     </aside>
   )
@@ -150,14 +155,6 @@ function BodyView({
   const [eof, setEof] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  useEffect(() => {
-    setPages([])
-    setOffset(0)
-    setTotal(null)
-    setEof(false)
-    setError(null)
-  }, [flow.id, side])
 
   const full = pages.length > 0 ? pages.join('') : null
   const text = full ?? (preview ? decode(preview) : '')

@@ -55,7 +55,9 @@ export function ModePicker({
   const [menu, setMenu] = useState<DOMRect | null>(null)
   const [confirming, setConfirming] = useState(false)
   const t = useT()
-  const layer = useRef<Element | undefined>(undefined)
+  // State, not a ref: the menu and the confirm are rendered into it, and a ref
+  // read during render is not guaranteed to be the value of that render.
+  const [layer, setLayer] = useState<Element | undefined>(undefined)
   const groupName = groups?.find((g) => g.id === groupId)?.name ?? null
   const button = useRef<HTMLButtonElement>(null)
   // A press on the button while the menu is open closes it through the
@@ -154,7 +156,7 @@ export function ModePicker({
         onClick={(e) => {
           const reopen = !wasOpen.current && menu === null
           wasOpen.current = false
-          layer.current = e.currentTarget.closest(LAYER) ?? undefined
+          setLayer(e.currentTarget.closest(LAYER) ?? undefined)
           if (reopen) onOpen?.()
           setMenu(reopen ? e.currentTarget.getBoundingClientRect() : null)
         }}
@@ -186,7 +188,7 @@ export function ModePicker({
           y={menu.bottom}
           anchor={menu}
           entries={entries}
-          container={layer.current}
+          container={layer}
           ariaLabel={t('ai.modePicker.menuLabel')}
           footer={
             protectedCount > 0
@@ -196,7 +198,7 @@ export function ModePicker({
           onClose={() => setMenu(null)}
         />
       )}
-      {confirm && (layer.current ? createPortal(confirm, layer.current) : confirm)}
+      {confirm && (layer ? createPortal(confirm, layer) : confirm)}
     </>
   )
 }
@@ -216,11 +218,12 @@ export function StartsInMode(): React.JSX.Element {
     let live = true
     const api = window.opsmaxx
     const read = api?.aiMcp?.getConfig?.()
-    if (!read) {
-      setLabel(null)
-      return
-    }
-    Promise.all([read, api?.aiPolicy?.listGroups?.() ?? Promise.resolve([])])
+    // No getConfig settles through the same catch as a failed one, rather than
+    // synchronously inside the effect.
+    ;(read
+      ? Promise.all([read, api?.aiPolicy?.listGroups?.() ?? Promise.resolve([])])
+      : Promise.reject(new Error('getConfig unavailable'))
+    )
       .then(([c, groups]) => {
         if (!live) return
         const mode = c?.defaultSessionMode ?? PICKERLESS_MODE

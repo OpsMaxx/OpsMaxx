@@ -36,12 +36,18 @@ export function SshPrompt(): React.JSX.Element | null {
 
   // Fresh fields whenever a different challenge reaches the front. Appending
   // to the queue leaves the head's identity alone, so this does not fire while
-  // the user is typing into the one already shown.
+  // the user is typing into the one already shown. Reset during render, not in
+  // an effect, so the new challenge is never drawn with the last one's answers.
+  const [head, setHead] = useState(request)
+  if (head !== request) {
+    setHead(request)
+    if (request) {
+      setAnswers(request.prompts.map(() => ''))
+      setRemember(false)
+    }
+  }
   useEffect(() => {
-    if (!request) return
-    setAnswers(request.prompts.map(() => ''))
-    setRemember(false)
-    firstField.current?.focus()
+    if (request) firstField.current?.focus()
   }, [request])
 
   if (!request) return null

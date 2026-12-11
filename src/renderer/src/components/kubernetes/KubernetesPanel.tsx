@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import {
   Activity,
   Boxes,
@@ -158,6 +158,13 @@ interface K8sBridge {
   review?: (cfg: unknown, context?: string) => Promise<K8sReviewProbe>
   helm?: (cfg: unknown, context?: string) => Promise<K8sHelmList>
 }
+
+/**
+ * The wall clock, for this component's handlers. Every caller is a click or a
+ * reply landing, but the React Compiler cannot prove that of handlers this deep
+ * in a component this size and refuses a clock read inline in one as impure.
+ */
+const wallClock = (): number => Date.now()
 
 const bridge = (): K8sBridge =>
   ((window.opsmaxx as { k8s?: K8sBridge } | undefined)?.k8s ?? {}) as K8sBridge
@@ -376,11 +383,11 @@ export function KubernetesPanel({ servers }: { servers: Server[] }): React.JSX.E
    * underneath it stay scoped to a namespace that is gone. Falling back to
    * "all namespaces" is the one choice that is always valid and always
    * truthful about what is being shown.
+   *
+   * Corrected while rendering rather than in an effect afterwards, so the
+   * blank select is never painted even for one frame.
    */
-  useEffect(() => {
-    if (!probe?.ok || namespace === '') return
-    if (!probe.namespaces.includes(namespace)) setNamespace('')
-  }, [probe, namespace])
+  if (probe?.ok && namespace !== '' && !probe.namespaces.includes(namespace)) setNamespace('')
   const [loading, setLoading] = useState(false)
   // Keyed by `${namespace}/${name}` — the same key the pod rows are keyed by —
   // so several pods can be open at once and every pane knows its own row.
@@ -430,17 +437,20 @@ export function KubernetesPanel({ servers }: { servers: Server[] }): React.JSX.E
   // the question it answers.
   const [review, setReview] = useState<K8sReviewProbe | null>(null)
   const [reviewLoading, setReviewLoading] = useState(false)
+  // When the review answered: its findings (an expiry "in 3 days") are about
+  // that moment, and rendering is not allowed to read the clock.
+  const [reviewAt, setReviewAt] = useState(0)
 
   const runReview = async (): Promise<void> => {
     if (!hasTarget) return
     setReviewLoading(true)
     try {
       const b = bridge()
-      setReview(
-        b.review
-          ? await b.review(targetCfg(), context || undefined)
-          : { ok: false, detail: NOT_WIRED }
-      )
+      const r = b.review
+        ? await b.review(targetCfg(), context || undefined)
+        : { ok: false as const, detail: NOT_WIRED }
+      setReviewAt(wallClock())
+      setReview(r)
     } catch (e) {
       setReview({ ok: false, detail: e instanceof Error ? e.message : String(e) })
     } finally {
@@ -832,7 +842,7 @@ export function KubernetesPanel({ servers }: { servers: Server[] }): React.JSX.E
         targets: [{ serverId: server.id, serverName: server.name }],
         plan,
         phrase: execPhrase.trim(),
-        confirmedAt: Date.now()
+        confirmedAt: wallClock()
       })
       // Keyed by namespace/name, like `diag` and `logs`. A bare name is not an
       // identity here: two namespaces routinely hold a pod of the same name —
@@ -1911,7 +1921,7 @@ export function KubernetesPanel({ servers }: { servers: Server[] }): React.JSX.E
                   )}
                   {review?.ok === true &&
                     (() => {
-                      const r = reviewFindings(review.blocks, Date.now())
+                      const r = reviewFindings(review.blocks, reviewAt)
                       const tone = (f: ReviewFinding): string =>
                         f.level === 'alarm' ? 'danger' : f.level === 'watch' ? 'warn' : ''
                       return (

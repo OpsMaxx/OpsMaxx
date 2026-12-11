@@ -240,11 +240,10 @@ export function RdpView({
   // Bumped by Reconnect. Re-running the effect is the whole teardown-and-retry:
   // the cleanup shuts the old session down before the new one is built.
   const [attempt, setAttempt] = useState(0)
+  // Latches on the first render that is visible; set while rendering, so the
+  // session effect sees it in that same commit rather than one render later.
   const [started, setStarted] = useState(false)
-
-  useEffect(() => {
-    if (visible) setStarted(true)
-  }, [visible])
+  if (visible && !started) setStarted(true)
 
   /**
    * Take keyboard focus, once there is something focusable to take it.

@@ -36,6 +36,7 @@ import type { StoredAlertRow, StoreAlertKind } from '../../../../shared/webhook'
 import { STORE_ALERT_KINDS } from '../../../../shared/webhook'
 import { RUNBOOK_LOOKBACK_DAYS, runbookUnavailableSentence, type RunbookView } from '../../../../shared/runbooks'
 import { useT, t as currentT } from '../../lib/i18n'
+import { useNow } from '../cicd/state'
 import { Trans } from '../../lib/Trans'
 import type { MessageKey } from '../../../../shared/i18n'
 
@@ -203,15 +204,21 @@ function RunbookBody({
   const [draft, setDraft] = useState<string | null>(null)
   const [saveFailed, setSaveFailed] = useState(false)
 
-  const load = useCallback(() => {
+  // Bumped after a save, to read the runbook again.
+  const [generation, setGeneration] = useState(0)
+  // A different kind or host is a different note: back to "reading", and drop
+  // what was being typed for the old one. Adjusted during render rather than
+  // in the effect, so the old note is never painted under the new heading.
+  const [shownFor, setShownFor] = useState({ kind, hostId })
+  if (shownFor.kind !== kind || shownFor.hostId !== hostId) {
+    setShownFor({ kind, hostId })
     setView(null)
     setDraft(null)
-    void readRunbook(kind, hostId).then((v) => setView(v ?? 'unreachable'))
-  }, [kind, hostId])
+  }
 
   useEffect(() => {
-    load()
-  }, [load])
+    void readRunbook(kind, hostId).then((v) => setView(v ?? 'unreachable'))
+  }, [kind, hostId, generation])
 
   if (view === 'unreachable') {
     return (
@@ -234,7 +241,11 @@ function RunbookBody({
   const commit = (): void => {
     void saveRunbookNote(kind, hostId, text).then((r) => {
       setSaveFailed(!r.ok)
-      if (r.ok) load()
+      if (r.ok) {
+        setView(null)
+        setDraft(null)
+        setGeneration((g) => g + 1)
+      }
     })
   }
 
@@ -488,7 +499,11 @@ function OutstandingCard({
   )
 }
 
-export function AlertsPanel(): React.JSX.Element {
+/**
+ * `active` is whether the panel is on screen. FleetMonitor keeps it mounted and
+ * hidden, and the clock behind every "3m ago" on it stops while it is.
+ */
+export function AlertsPanel({ active: onScreen = true }: { active?: boolean } = {}): React.JSX.Element {
   const t = useT()
   const active = useAlerts((s) => s.active)
   const samplerStatus = useFleetStatus((s) => s.status)
@@ -524,13 +539,15 @@ export function AlertsPanel(): React.JSX.Element {
   // three screens down would look like a button that does nothing.
   const [runbookOpen, setRunbookOpen] = useState(false)
 
-  const read = useCallback(() => {
+  // No bridge is the same answer as a failed read. Derived rather than set, so
+  // the effect below has nothing to say synchronously when it is missing.
+  const noHistory = !window.opsmaxx?.alerts?.history
+  const historyFailed = failed || noHistory
+
+  // Only the read itself: whoever starts one has already set `reading`.
+  const fetchHistory = useCallback((): void => {
     const history = window.opsmaxx?.alerts?.history
-    if (!history) {
-      setFailed(true)
-      return
-    }
-    setReading(true)
+    if (!history) return
     void Promise.resolve(history(LIMIT))
       .then((r) => {
         setRows(Array.isArray(r) ? r : [])
@@ -543,12 +560,25 @@ export function AlertsPanel(): React.JSX.Element {
       .then(() => setReading(false))
   }, [])
 
+  const read = (): void => {
+    if (noHistory) return
+    setReading(true)
+    fetchHistory()
+  }
+
   // Re-read whenever something is raised or cleared, so the list does not sit
-  // one incident behind the chip pointing at it.
+  // one incident behind the chip pointing at it. `reading` goes up during the
+  // render that sees the new count, not from the effect, so the Refresh button
+  // is already disabled when that render paints.
   const activeCount = Object.keys(active).length
+  const [readForCount, setReadForCount] = useState<number | null>(null)
+  if (readForCount !== activeCount) {
+    setReadForCount(activeCount)
+    if (!noHistory) setReading(true)
+  }
   useEffect(() => {
-    read()
-  }, [read, activeCount])
+    fetchHistory()
+  }, [fetchHistory, activeCount])
 
   // A blank box removes the override rather than storing a zero — an empty
   // field means "no opinion", and a 0 stored here would be a threshold no
@@ -594,7 +624,11 @@ export function AlertsPanel(): React.JSX.Element {
     })
   }
 
-  const now = Date.now()
+  // A clock rather than a read of the time on each render: the ages and the
+  // time left on a window below now move on by themselves as well as whenever
+  // something else redraws the panel. Ten seconds is well inside the one-minute
+  // grain every one of them is printed at.
+  const now = useNow(10_000, onScreen)
   // Oldest first, unchanged: the longest-standing problem leads. Whether an
   // alert is snoozed deliberately does NOT reorder it — a snooze silences the
   // notification, and moving the row as well would be this screen agreeing to
@@ -1003,7 +1037,7 @@ export function AlertsPanel(): React.JSX.Element {
       <div className="alerts-section-head">
         <span className="alerts-heading">{t('monitor.alerts.history.heading')}</span>
       </div>
-      {failed ? (
+      {historyFailed ? (
         <div className="alerts-banner">
           {t('monitor.alerts.history.unreadable')}
         </div>

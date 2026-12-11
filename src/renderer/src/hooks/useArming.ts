@@ -14,11 +14,13 @@ export const ARM_MS = 750
  * the button armed and fired after. Deny, Decide later and the kill switch are
  * never behind this: a mis-aimed no costs nothing.
  *
- * THE CLOCK RESTARTS DURING RENDER, not in an effect. An effect runs after
- * paint, so the render that moved a different request under the pointer was
- * painted armed, with `allow` still measuring from the previous key: a click in
- * that frame counted. Captured here, the new key is inert in the very render
- * that shows it. The timer only exists to re-render once the delay is up.
+ * A NEW KEY IS INERT IN THE RENDER THAT SHOWS IT. Whether the yes is armed is
+ * state recording which key has served its delay, reset during render when the
+ * key changes — so no render ever pairs a new key with "armed". It used to be
+ * an effect that reset things after paint, and the render that moved a
+ * different request under the pointer was painted armed: a click in that frame
+ * counted. The clock `allow` measures from restarts in a layout effect, which
+ * runs before the browser can paint or deliver a click to the new key.
  *
  * Wire `allow` into the click handler, `noteKey` into onKeyDown, and render
  * `armed` as `aria-disabled` so the inert state is visible and announced.
@@ -28,31 +30,31 @@ export function useArming(key: string): {
   allow: (e: React.MouseEvent) => boolean
   noteKey: (e: React.KeyboardEvent) => void
 } {
-  const keyRef = useRef(key)
-  const since = useRef(performance.now())
-  if (keyRef.current !== key) {
-    keyRef.current = key
-    since.current = performance.now()
-  }
+  const [arm, setArm] = useState({ key, armed: false })
+  if (arm.key !== key) setArm({ key, armed: false })
+  const armed = arm.key === key && arm.armed
+
+  const since = useRef(0)
   const keyDownAt = useRef<number | null>(null)
-  const [ticks, tick] = useState(0)
 
-  const armed = performance.now() >= since.current + ARM_MS
-
-  // Every render that shows the yes as not armed schedules another render —
-  // keyed on what THIS render decided, not on a fresh reading of the clock.
   // A timer can fire a fraction of a millisecond before performance.now()
-  // says the delay is up, and the effect runs a moment after the render: with
-  // `[key]` alone, or with the effect re-measuring `left`, that render could
-  // read "not armed" while the effect found no time left, and nothing ever
-  // re-rendered. The yes then stayed inert until something else happened to
-  // re-render it. Re-running on `ticks` and `armed` closes both gaps.
+  // says the delay is up. Arming then would show a yes that `allow` still
+  // refuses, so the remainder is scheduled instead — and it must be: a
+  // version that re-rendered once, read "not armed" and stopped left the yes
+  // inert until something else happened to re-render it.
   useLayoutEffect(() => {
-    if (armed) return
-    const left = Math.max(0, Math.ceil(since.current + ARM_MS - performance.now()))
-    const t = setTimeout(() => tick((n) => n + 1), left)
+    since.current = performance.now()
+    let t: ReturnType<typeof setTimeout>
+    const wait = (ms: number): void => {
+      t = setTimeout(() => {
+        const left = since.current + ARM_MS - performance.now()
+        if (left > 0) wait(Math.ceil(left))
+        else setArm((a) => (a.key === key ? { key, armed: true } : a))
+      }, ms)
+    }
+    wait(ARM_MS)
     return () => clearTimeout(t)
-  }, [key, ticks, armed])
+  }, [key])
 
   const allow = useCallback((e: React.MouseEvent): boolean => {
     const armAt = since.current + ARM_MS

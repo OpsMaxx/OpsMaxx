@@ -190,6 +190,29 @@ export function CronEditPanel({ servers }: { servers: Server[] }): React.JSX.Ele
   const [honoured, setHonoured] = useState(0)
 
   /**
+   * The read itself, for a caller that has already turned the spinner on.
+   * Split from `collect` so a jump can do that during render and start the
+   * read from an effect that sets nothing before the answer is back.
+   */
+  const read = useCallback(
+    (s: Server): Promise<HostCron | null> =>
+      Promise.resolve()
+        .then(() =>
+          window.opsmaxx?.cron?.collect([{ serverId: s.id, serverName: s.name, cfg: cfgFor(s) }])
+        )
+        .then((res) => {
+          const h = (res ?? [])[0] ?? null
+          setHost(h)
+          return h
+        })
+        // The handler catches per host today, so nothing here throws — but one
+        // rejected invoke away, a button that never stops spinning is a UI that
+        // has silently stopped working.
+        .finally(() => setLoading(false)),
+    []
+  )
+
+  /**
    * Read ONE server's schedules.
    *
    * One rather than the estate, and that is the difference from the Monitoring
@@ -202,29 +225,21 @@ export function CronEditPanel({ servers }: { servers: Server[] }): React.JSX.Ele
       const s = servers.find((x) => x.id === id)
       if (!s) return null
       setLoading(true)
-      try {
-        const res = await window.opsmaxx?.cron?.collect([
-          { serverId: s.id, serverName: s.name, cfg: cfgFor(s) }
-        ])
-        const h = (res ?? [])[0] ?? null
-        setHost(h)
-        return h
-      } finally {
-        // The handler catches per host today, so nothing here throws — but one
-        // rejected invoke away, a button that never stops spinning is a UI that
-        // has silently stopped working.
-        setLoading(false)
-      }
+      return read(s)
     },
-    [servers]
+    [servers, read]
   )
 
   // A jump fills the form in and reads the host it names. It does not plan and
   // it does not write: the operator still sees main's summary of the bytes and
   // still answers for it. `nonce` rather than a value comparison, so asking
   // twice about the same job re-fills rather than being swallowed.
-  useEffect(() => {
-    if (!jump || jump.kind !== 'cron-edit' || jump.nonce === honoured) return
+  //
+  // The form is filled during render, so no frame shows the old draft under
+  // the new server. The read is started by the effect below: a fresh object
+  // per jump, so a second jump to the same server reads it again.
+  const [jumpRead, setJumpRead] = useState<{ server: Server } | null>(null)
+  if (jump && jump.kind === 'cron-edit' && jump.nonce !== honoured) {
     setHonoured(jump.nonce)
     setServerId(jump.serverId)
     setPending(null)
@@ -235,8 +250,15 @@ export function CronEditPanel({ servers }: { servers: Server[] }): React.JSX.Ele
       command: jump.command,
       ...(jump.input === undefined ? {} : { input: jump.input })
     })
-    void collect(jump.serverId)
-  }, [jump, honoured, collect])
+    const s = servers.find((x) => x.id === jump.serverId)
+    if (s) {
+      setLoading(true)
+      setJumpRead({ server: s })
+    }
+  }
+  useEffect(() => {
+    if (jumpRead) void read(jumpRead.server)
+  }, [jumpRead, read])
 
   /**
    * Whether this host's own crontab was read in full.

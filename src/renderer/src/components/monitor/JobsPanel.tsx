@@ -125,15 +125,8 @@ export function JobsPanel({ servers, jump }: Props): React.JSX.Element {
   // nothing runs: this is a write on somebody's server, and the confirmation is
   // the point of the composer rather than a step to skip by arriving with an
   // intention. Keyed on `nonce` so asking twice for the same unit re-fills.
-  const lastJump = useRef(0)
-  useEffect(() => {
-    if (!jump || jump.nonce === lastJump.current) return
-    lastJump.current = jump.nonce
-    setMode(jump.mode)
-    setAction(jump.action)
-    setUnit(jump.unit)
-    setPicked([jump.serverId])
-  }, [jump])
+  // Applied below, once the fields it fills are declared.
+  const [lastJump, setLastJump] = useState(0)
   const [pending, setPending] = useState<{
     spec: ReturnType<typeof composeJobSpec>
     targets: { serverId: string; serverName: string; cohort: string }[]
@@ -145,6 +138,15 @@ export function JobsPanel({ servers, jump }: Props): React.JSX.Element {
   const [mode, setMode] = useState<'command' | 'service' | 'package' | 'user' | 'file'>('command')
   const [action, setAction] = useState<ServiceAction>('restart')
   const [unit, setUnit] = useState('')
+  // During render rather than from an effect: the form arrives filled in the
+  // first frame instead of empty for one and filled the next.
+  if (jump && jump.nonce !== lastJump) {
+    setLastJump(jump.nonce)
+    setMode(jump.mode)
+    setAction(jump.action)
+    setUnit(jump.unit)
+    setPicked([jump.serverId])
+  }
   const [sudo, setSudo] = useState(true)
   // Item 34b. The manager is chosen ONCE for the job, not per server: a job is
   // one step list for every server in it, and `verifyApproval` compares that
@@ -166,21 +168,23 @@ export function JobsPanel({ servers, jump }: Props): React.JSX.Element {
   const [fileBody, setFileBody] = useState('')
   const [fileMode, setFileMode] = useState('0644')
   const [fileAfter, setFileAfter] = useState('')
-  const [fileSha, setFileSha] = useState('')
+  // The digest is kept with the body it was taken of, and only counts while
+  // that is still the body. Between a keystroke and its digest landing the
+  // hash reads as pending, never as the previous body's.
+  const [digest, setDigest] = useState<{ body: string; sha: string } | null>(null)
+  const fileSha = fileBody !== '' && digest?.body === fileBody ? digest.sha : ''
 
   useEffect(() => {
     let live = true
-    if (fileBody === '') {
-      setFileSha('')
-      return
-    }
+    if (fileBody === '') return
     void crypto.subtle
       .digest('SHA-256', new TextEncoder().encode(fileBody))
       .then((d) => {
         if (!live) return
-        setFileSha(
-          [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('')
-        )
+        setDigest({
+          body: fileBody,
+          sha: [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('')
+        })
       })
     return () => {
       live = false
@@ -207,9 +211,8 @@ export function JobsPanel({ servers, jump }: Props): React.JSX.Element {
       setTemplateNote(e instanceof Error ? e.message : String(e))
     }
   }, [])
-  useEffect(() => {
-    if (composing) void loadTemplates()
-  }, [composing, loadTemplates])
+  // Templates are read when the composer opens -- in the click that opens it,
+  // which is the only way it opens.
 
   /** One save path for "save as new" and "rename": main narrows the template,
    *  stamps it, and hands back what it stored -- or why it did not. */
@@ -498,7 +501,8 @@ export function JobsPanel({ servers, jump }: Props): React.JSX.Element {
             className="btn primary sm"
             disabled={servers.length === 0}
             onClick={() => {
-              setComposing((c) => !c)
+              setComposing(!composing)
+              if (!composing) void loadTemplates()
               setPending(null)
             }}
           >

@@ -46,8 +46,8 @@ describe('the monitor tree', () => {
   it('is mounted once visited and then only hidden', () => {
     // The HTTP client's pattern, and for the same reason: not built at startup
     // by someone who never opens it, never torn down once it holds something.
-    expect(APP).toMatch(/monitorVisited\.current = true/)
-    expect(APP).toMatch(/\{monitorVisited\.current && <FleetMonitor hidden=\{!onMonitor\} \/>\}/)
+    expect(APP).toMatch(/if \(onMonitor && !monitorVisited\) setMonitorVisited\(true\)/)
+    expect(APP).toMatch(/\{monitorVisited && <FleetMonitor hidden=\{!onMonitor\} \/>\}/)
   })
 
   it('hides every one of its render paths, not just the one', () => {

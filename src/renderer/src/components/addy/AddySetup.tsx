@@ -8,6 +8,7 @@ import { clearLink, forgetPhrase, holdPhrase, useAddyUi } from '../../store/addy
 import { PairingPanel } from './PairingPanel'
 import { useAddyStatus } from './addyStatus'
 import type { AddyRecoveryReview } from '../../../../shared/addy'
+import type { AddyLink } from '../../../../shared/addyLink'
 import { t as tr, useT } from '../../lib/i18n'
 import { Trans } from '../../lib/Trans'
 
@@ -141,6 +142,24 @@ export function AddySetup(): React.JSX.Element | null {
    */
   const pendingLink = useAddyUi((s) => s.link)
   const statusKnown = !supported || status !== null || statusError !== null
+  // The fields are filled during render, the link is taken and announced in
+  // the effect below. Filling from the effect painted the empty form first,
+  // and setting state there is a second render for nothing.
+  const [filledFrom, setFilledFrom] = useState<AddyLink | null>(null)
+  if (statusKnown && pendingLink && pendingLink !== filledFrom) {
+    setFilledFrom(pendingLink)
+    const l = pendingLink
+    if (status?.enrolled !== true) {
+      if (l.action === 'sync') {
+        setUrl(l.relay)
+        if (l.invite !== undefined) setInvite(l.invite)
+      } else if (l.code !== undefined && l.pairingId !== undefined) {
+        setUrl(l.relay)
+        setMode('join')
+        setLinkTicket(`${l.code}.${l.pairingId}`)
+      }
+    }
+  }
   useEffect(() => {
     if (!statusKnown) return
     const l = useAddyUi.getState().link
@@ -156,8 +175,6 @@ export function AddySetup(): React.JSX.Element | null {
       return
     }
     if (l.action === 'sync') {
-      setUrl(l.relay)
-      if (l.invite !== undefined) setInvite(l.invite)
       toast(
         l.invite === undefined
           ? t('addy.setup.linkRelayFilled', { relay: l.relay })
@@ -166,9 +183,6 @@ export function AddySetup(): React.JSX.Element | null {
       return
     }
     if (l.code === undefined || l.pairingId === undefined) return
-    setUrl(l.relay)
-    setMode('join')
-    setLinkTicket(`${l.code}.${l.pairingId}`)
     toast(t('addy.setup.linkPairFilled'))
   }, [pendingLink, statusKnown, status?.enrolled, t])
   const [mnemonic, setMnemonic] = useState('')

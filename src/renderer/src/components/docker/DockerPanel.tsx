@@ -106,6 +106,13 @@ function healthTone(health: string | null): string {
  * panel that throws `undefined is not a function` on a channel that has not been
  * wired yet is worse than one with a button that says so.
  */
+/**
+ * The wall clock, for DockerPanel's handlers. Every caller is a click, but the
+ * React Compiler cannot prove that of handlers this deep in a component this
+ * size and refuses a clock read inline in one as impure.
+ */
+const wallClock = (): number => Date.now()
+
 function bridge(): Partial<DockerBridge> | undefined {
   return (window.opsmaxx as unknown as { docker?: Partial<DockerBridge> } | undefined)?.docker
 }
@@ -927,7 +934,7 @@ export function DockerPanel({ servers }: { servers: Server[] }): React.JSX.Eleme
     await window.opsmaxx?.jobs?.run?.({
       jobId: crypto.randomUUID(),
       spec,
-      approval: jobApprovalFor(spec, targets, { phrase, confirmedAt: Date.now() }),
+      approval: jobApprovalFor(spec, targets, { phrase, confirmedAt: wallClock() }),
       targets: [{ serverId: server.id, serverName: server.name, cfg: cfgFor(server) }]
     })
   }
@@ -1787,6 +1794,9 @@ function DiskItems({
   onClose: () => void
 }): React.JSX.Element {
   const t = useT()
+  // Read once, when the itemised view opens: the engine's age is in days, and
+  // rendering is not allowed to read the clock.
+  const [now] = useState(() => Date.now())
   const d = probe.disk
   const offered = new Map(preview.items.map((i) => [dockerReclaimKey(i), i]))
   const refused = new Map(preview.withheld.map((w) => [dockerReclaimKey(w), w]))
@@ -1866,7 +1876,7 @@ function DiskItems({
             wrong. Absent on a runtime that will not answer — podman's docker
             shim fails `.Server.*` templates outright — and saying nothing is
             the honest form of that. */}
-        {probe.engine && <span className="faint">{formatDockerEngineAge(probe.engine, Date.now())}</span>}
+        {probe.engine && <span className="faint">{formatDockerEngineAge(probe.engine, now)}</span>}
         {/* This read has its own sudo failover, and the banner above the panel
             is about the CONTAINER LIST. Without this, a listing that had to
             escalate to root to be readable said nothing about it. */}
