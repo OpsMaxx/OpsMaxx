@@ -1220,7 +1220,7 @@ export class JobRunner {
     // than this instant.
     const since = this.now
     const deadline = since + GATE_WAIT_MS
-    let lastStale = ''
+    let lastStale: string
     for (;;) {
       if (!owns() || state.cancelled) return null
       const base = health(serverIds)

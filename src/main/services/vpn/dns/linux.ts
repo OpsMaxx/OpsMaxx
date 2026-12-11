@@ -155,7 +155,7 @@ export class LinuxDnsManager implements DnsManager {
     } catch {
       symlinkTarget = null
     }
-    let content = ''
+    let content: string
     let read = true
     try {
       content = await readFile(this.resolvConfPath, 'utf8')

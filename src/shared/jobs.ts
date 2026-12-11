@@ -1764,10 +1764,10 @@ export function parseJobPoll(
   const announced = num('sent') ?? 0
   const size = num('size') ?? 0
 
-  let text = ''
+  let text: string
   let carry = Buffer.alloc(0)
   /** Bytes of the host's `out` file this body actually carried. */
-  let arrived = announced
+  let arrived: typeof announced
   if (opts.base64) {
     // `tr -d` already removed the newlines base64 wraps at; anything else that
     // is not base64 alphabet is dropped rather than throwing, because a poll

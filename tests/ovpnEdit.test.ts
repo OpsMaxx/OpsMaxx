@@ -163,7 +163,7 @@ describe('the sanitiser still runs afterwards', () => {
     const back = restoreInlineBlocks(`${r.text}\nup /tmp/evil.sh`, r.blocks)
     expect(back.ok).toBe(true)
     if (!back.ok) return
-    let threw = false
+    let threw: boolean
     try {
       const parsed = parseOvpn(back.body)
       // Either a throw or a refusal; both are the sanitiser doing its job.

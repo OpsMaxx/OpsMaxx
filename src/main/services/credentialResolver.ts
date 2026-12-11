@@ -226,7 +226,7 @@ import { envSecretRefsForServer } from './envSecretRegistry'
 export function credentialShapeForServer(serverId: string): CredentialShape {
   const raw = storedCredential(serverId)
   if (!raw) return { kind: 'none' }
-  let blob: SecretBlob | null = null
+  let blob: SecretBlob | null
   try {
     blob = JSON.parse(raw) as SecretBlob
   } catch {

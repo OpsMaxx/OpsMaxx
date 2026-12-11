@@ -26,7 +26,7 @@ describe('branding', () => {
     // `-a` also covers four tracked source files that contain non-UTF-8 bytes
     // and that GNU/BSD grep therefore misclassifies as binary; git treats them
     // as text either way, but the flag makes the behaviour explicit.
-    let hits = ''
+    let hits: string
     try {
       hits = execFileSync('git', ['grep', '-a', '-i', '-n', NEEDLE], {
         encoding: 'utf8'

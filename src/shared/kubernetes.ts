@@ -3235,7 +3235,7 @@ export const K8S_API_SCAN_BLIND_SPOTS: readonly string[] = [
 
 export function parseK8sApiScan(output: string, exitCode: number | null): K8sApiScan {
   const verBlock = section(output, 'SRVVER')
-  let serverVersion: string | null = null
+  let serverVersion: string | null
   try {
     const j = JSON.parse(verBlock.trim()) as { serverVersion?: { gitVersion?: string } }
     serverVersion = j.serverVersion?.gitVersion ?? null

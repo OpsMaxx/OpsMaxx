@@ -386,7 +386,7 @@ export async function restoreOrphanedNetstate(opts: RestoreOptions): Promise<Res
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    let state: NetStateFile | null = null
+    let state: NetStateFile | null
     try {
       state = parseNetState(await readFile(join(root, entry.name, NETSTATE_FILE), 'utf8'))
     } catch {
@@ -434,7 +434,7 @@ export async function restoreOrphanedNetstate(opts: RestoreOptions): Promise<Res
       continue
     }
 
-    let ctx: NetApplyContext | null = null
+    let ctx: NetApplyContext | null
     try {
       ctx = await opts.createContext(state)
     } catch {

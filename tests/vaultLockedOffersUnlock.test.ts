@@ -47,7 +47,7 @@ const lockedKeys = [
 const PATTERN = ['vault is locked', 'vault locked', ...lockedKeys.map((k) => `['"\`]${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}['"\`]`)].join('|')
 
 function offenders(): string[] {
-  let hits = ''
+  let hits: string
   try {
     hits = execFileSync(
       'git',

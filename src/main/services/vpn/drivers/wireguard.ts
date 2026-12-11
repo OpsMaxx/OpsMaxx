@@ -1358,7 +1358,7 @@ async function launchPrivilegedSidecar(
   })
 
   const deadline = wireguardTuning.monoNow() + ELEVATED_CONNECT_TIMEOUT_MS
-  let socket: Socket | null = null
+  let socket: Socket | null
   for (;;) {
     if (exit) {
       await cleanupDir()

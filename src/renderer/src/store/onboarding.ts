@@ -99,7 +99,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
     // into this card has never been asked the questions but has long since been
     // walked through the app, and replaying the tour at it would read as a
     // regression rather than a welcome.
-    let seen = false
+    let seen: boolean
     try {
       seen = localStorage.getItem(SEEN_KEY) === '1'
     } catch {
@@ -123,8 +123,8 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
   },
 
   openIfFirstRun: () => {
-    let seen = false
-    let askedSetup = false
+    let seen: boolean
+    let askedSetup: boolean
     try {
       seen = localStorage.getItem(SEEN_KEY) === '1'
       askedSetup = localStorage.getItem(SETUP_KEY) === '1'

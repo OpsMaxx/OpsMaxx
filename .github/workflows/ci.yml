@@ -223,11 +223,17 @@ jobs:
       #
       # Skipped on Linux because `check` already did it, and a second run of
       # the same tests on the same OS buys nothing.
+      #
+      # The Go version comes from netd, as in `check` and the release: it is
+      # the module that needs the newer toolchain (tailscale sets its floor),
+      # and with GOTOOLCHAIN=local an older Go refuses to build it at all.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: runner.os != 'Linux'
         with:
-          go-version-file: sidecar/addyd/go.mod
-          cache-dependency-path: sidecar/addyd/go.sum
+          go-version-file: sidecar/netd/go.mod
+          cache-dependency-path: |
+            sidecar/netd/go.sum
+            sidecar/addyd/go.sum
       - name: Sidecar tests on this platform
         if: runner.os != 'Linux'
         shell: bash

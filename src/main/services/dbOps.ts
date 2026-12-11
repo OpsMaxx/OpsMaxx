@@ -436,7 +436,7 @@ async function collectMysql(client: any): Promise<DbAnswer<unknown>[]> {
   answers.push(
     await answer('replication', async () => {
       let rows: Row[]
-      let firstFailure: unknown = null
+      let firstFailure: unknown
       try {
         rows = await myRows(client, MYSQL_QUERIES.replicaStatus)
       } catch (err) {

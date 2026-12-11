@@ -645,7 +645,7 @@ export function outgoing(
     }
   }
 
-  let insecure = false
+  let insecure: boolean
   if ('tls' in spec) {
     insecure = spec.tls === 'unverified'
     if (spec.tls === 'custom-ca') notes.push(st('shared.curl.customCa'))

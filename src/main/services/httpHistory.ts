@@ -204,7 +204,7 @@ export function clearHistory(): void {
   entries = []
   appendsSincePrune = 0
   const dir = app.getPath('userData')
-  let names: string[] = []
+  let names: string[]
   try {
     names = readdirSync(dir)
   } catch {

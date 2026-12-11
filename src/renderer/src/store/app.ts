@@ -1650,7 +1650,7 @@ export const useApp = create<AppState>((set, get) => ({
       // directory, contradicting this action's own promise.
       const srcPanes = s.panes[id]
       const tabCwd = { ...s.tabCwd }
-      let panes = s.panes
+      let panes: typeof s.panes
       if (srcPanes) {
         const copies = srcPanes.panes.map((p) => {
           const copy: Pane = { id: uid('pane'), target: p.target }

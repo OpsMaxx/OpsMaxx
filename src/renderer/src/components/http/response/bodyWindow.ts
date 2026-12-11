@@ -172,7 +172,7 @@ export function jsonNodeAt(text: string, pos: number): { key?: string; value: st
 
 /** A file name for Save: the URL's last segment, with an extension the type implies. */
 export function suggestedFileName(url: string, contentType: string | undefined): string {
-  let path = ''
+  let path: string
   try {
     path = new URL(url).pathname
   } catch {

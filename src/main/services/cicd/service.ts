@@ -240,7 +240,7 @@ function navigates(path: string): boolean {
   // `//host/...` is scheme-relative and `https://host` is absolute; either one
   // replaces the host when resolved against the root.
   if (/^\/\//.test(justPath) || /^\/[a-z][a-z0-9+.-]*:\/\//i.test(justPath)) return true
-  let decoded = justPath
+  let decoded: string
   try {
     decoded = decodeURIComponent(justPath)
   } catch {

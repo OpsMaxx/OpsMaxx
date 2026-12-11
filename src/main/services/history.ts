@@ -663,7 +663,7 @@ async function loadSqlite(): Promise<SqliteModule> {
     loadError =
       `History is unavailable on this machine: node:sqlite would not load ` +
       `(${err instanceof Error ? err.message : String(err)}). OpsMaxx is otherwise unaffected.`
-    throw new Error(loadError)
+    throw new Error(loadError, { cause: err })
   }
 
   const mod = ((raw as { default?: unknown }).default ?? raw) as SqliteModule

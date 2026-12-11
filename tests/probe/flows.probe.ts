@@ -224,7 +224,7 @@ describe('addy device-sync flow matrix', () => {
 
   it('PATH 5 — a second invite for the same person is refused', async () => {
     say('\n================ PATH 5: a second invite')
-    let refusal = ''
+    let refusal: string
     try {
       mintInvite()
       refusal = 'NOT REFUSED — an invite was issued'

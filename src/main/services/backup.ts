@@ -692,7 +692,7 @@ const EMPTY_TARGETS: BackupTargetsFile = {
 export function readTargets(): BackupTargetsFile {
   const p = userFile(TARGETS_FILE)
   if (!existsSync(p)) return { ...EMPTY_TARGETS }
-  let raw: Partial<BackupTargetsFile> | null = null
+  let raw: Partial<BackupTargetsFile> | null
   try {
     raw = JSON.parse(readFileSync(p, 'utf8')) as Partial<BackupTargetsFile>
   } catch (err) {

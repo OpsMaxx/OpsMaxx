@@ -389,7 +389,7 @@ async function buildDriver(cfg: DbConnectConfig): Promise<Conn> {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err)
           if (/Unknown URL parameters/i.test(msg)) {
-            throw new Error(`${msg}. The ClickHouse HTTP client takes none of these; remove them from the connection string.`)
+            throw new Error(`${msg}. The ClickHouse HTTP client takes none of these; remove them from the connection string.`, { cause: err })
           }
           throw err
         }

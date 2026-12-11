@@ -418,7 +418,7 @@ describeE2e('bundled openvpn', () => {
     if (process.platform === 'win32' || !has(OPENVPN)) return
     // `--version` exits non-zero on some builds, so the output is what is
     // read, not the status.
-    let out = ''
+    let out: string
     try {
       out = execFileSync(OPENVPN, ['--version'], { encoding: 'utf8' })
     } catch (e) {
