@@ -4,7 +4,7 @@ go 1.26.11
 
 require (
 	filippo.io/edwards25519 v1.2.0
-	github.com/blinklabs-io/go-bip39 v0.2.1
+	github.com/blinklabs-io/go-bip39 v0.2.0
 	github.com/pion/webrtc/v4 v4.2.29
 	golang.org/x/crypto v0.59.0
 	golang.org/x/text v0.44.0

@@ -32,6 +32,11 @@ updates:
       # which can fail without an error. Taken deliberately, not from a bot PR.
       - dependency-name: electron
         update-types: ['version-update:semver-major']
+      # TypeScript 7 is the native compiler and ships no programmatic API;
+      # typescript-eslint 8.75 supports `>=4.8.4 <6.1.0`. Lift this when it
+      # supports 7.
+      - dependency-name: typescript
+        versions: ['>=7.0.0']
 
   - package-ecosystem: gomod
     directories: [/sidecar/addyd, /sidecar/netd]
@@ -42,6 +47,14 @@ updates:
     groups:
       go:
         patterns: ['*']
+    ignore:
+      # addyd must derive the same keys as the addy server, so these move in
+      # lockstep with that repository, by hand. See
+      # sidecar/addyd/protocol/deps_test.go, which fails a one-sided bump.
+      - dependency-name: filippo.io/edwards25519
+      - dependency-name: github.com/blinklabs-io/go-bip39
+      - dependency-name: golang.org/x/crypto
+      - dependency-name: golang.org/x/text
 
   - package-ecosystem: github-actions
     directory: /
