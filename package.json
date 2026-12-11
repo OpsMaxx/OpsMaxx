@@ -117,7 +117,7 @@
     "electron-updater": "^6.8.11",
     "graphql": "^16.14.2",
     "ioredis": "^6.1.0",
-    "lucide-react": "^1.81.0",
+    "lucide-react": "^1.82.0",
     "mongodb": "^7.9.1",
     "mssql": "^12.8.1",
     "mysql2": "^3.24.6",
