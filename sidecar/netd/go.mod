@@ -3,7 +3,7 @@ module github.com/opsmaxx/opsmaxx/sidecar/netd
 go 1.27.4
 
 require (
-	github.com/elazarl/goproxy v1.9.4
+	github.com/elazarl/goproxy v1.9.5
 	golang.ngrok.com/ngrok/v2 v2.6.0
 	golang.org/x/crypto v0.59.0
 	golang.org/x/net v0.63.0
