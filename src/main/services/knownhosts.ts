@@ -86,7 +86,9 @@ export function verifyHostKey(
    * What to file this key under, when the dialled address is not the server's
    * identity — see SshHop.hostKeyId.
    */
-  identity?: string
+  identity?: string,
+  /** The saved server's name, so a dialog says which server rather than only an address. */
+  name?: string
 ): Promise<boolean> {
   const id = identity ?? `${host}:${port || 22}`
   const fp = fingerprint(key)
@@ -113,7 +115,7 @@ export function verifyHostKey(
   if (trusted === fp) return Promise.resolve(true)
   const expected = trusted ?? (known && known.fingerprint !== fp ? known.fingerprint : undefined)
 
-  if (expected) return changedKey(id, expected, fp, allowPrompt)
+  if (expected) return changedKey(id, expected, fp, allowPrompt, name)
 
   // An unattended caller never prompts. It refuses and lets its own layer
   // report why.
@@ -211,25 +213,37 @@ export function verifyHostKey(
  * terminal, SFTP and the sampler meeting the same rebuilt server stacked three
  * modals before.
  */
-function changedKey(id: string, expected: string, fp: string, person: boolean): Promise<boolean> {
+/**
+ * Changed keys a background check has already reported this session, as
+ * `id\nfingerprint`. The sampler re-dials every few seconds, and each refusal
+ * used to raise the same dialog again the moment the last one was dismissed.
+ * Once is the warning; after that it refuses quietly. A different presented key
+ * reports again, and a person connecting is always asked.
+ */
+const reportedInBackground = new Set<string>()
+
+function changedKey(id: string, expected: string, fp: string, person: boolean, name?: string): Promise<boolean> {
   const key = `changed:${id}`
   const inFlight = pending.get(key)
   if (inFlight) return inFlight
+  const reported = `${id}\n${fp}`
+  if (!person && reportedInBackground.has(reported)) return Promise.resolve(false)
+  const server = name ?? id
   const compare = mt('main.hostKey.compare', {
     expected,
     fp,
     command: 'ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub'
   })
-  const copy = (): void => clipboard.writeText(`${id}\ntrusted: ${expected}\npresented: ${fp}\n`)
+  const copy = (): void => clipboard.writeText(`${name ? `${name} (${id})` : id}\ntrusted: ${expected}\npresented: ${fp}\n`)
   const ask = async (): Promise<boolean> => {
     for (;;) {
       const r = await askInWindow({
         type: 'error',
         title: mt('main.hostKey.changedTitle'),
-        message: mt('main.hostKey.changedMessage', { id }),
+        message: name ? mt('main.hostKey.changedMessageNamed', { name, id }) : mt('main.hostKey.changedMessage', { id }),
         detail: person
           ? mt('main.hostKey.changedDetailPerson', { compare })
-          : mt('main.hostKey.changedDetailBackground', { compare }),
+          : mt('main.hostKey.changedDetailBackgroundSteps', { compare, name: server }),
         buttons: person
           ? [mt('common.cancel'), mt('main.hostKey.copyFingerprints'), mt('main.hostKey.replaceTrustedKey')]
           : [mt('common.ok'), mt('main.hostKey.copyFingerprints')],
@@ -240,6 +254,8 @@ function changedKey(id: string, expected: string, fp: string, person: boolean): 
         copy()
         continue
       }
+      // Null means no window to show it in: not yet reported.
+      if (!person && r) reportedInBackground.add(reported)
       if (!person || r?.response !== 2) return false
       const sure = await askInWindow({
         type: 'warning',

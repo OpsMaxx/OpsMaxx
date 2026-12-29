@@ -6463,7 +6463,6 @@
   "main.hostKey.changedTitle": "主机密钥已更改",
   "main.hostKey.changedMessage": "{{id}} 出示了不同的主机密钥，因此连接已停止。",
   "main.hostKey.changedDetailPerson": "{{compare}}\n\n如果它与服务器上显示的一致，请替换受信任的密钥并连接。",
-  "main.hostKey.changedDetailBackground": "{{compare}}\n\n这是后台检查发现的，因此这里不提供任何操作。如果你重建了服务器，请从侧边栏打开它：那次连接可以让你替换密钥。",
   "main.hostKey.copyFingerprints": "复制指纹",
   "main.hostKey.replaceTrustedKey": "替换受信任的密钥…",
   "main.hostKey.replaceTitle": "替换受信任的密钥？",

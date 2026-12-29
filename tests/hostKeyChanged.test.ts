@@ -66,7 +66,20 @@ describe('a host presenting a different key', () => {
     answers.push(2)
     expect(await verifyHostKey('h.example', 22, newKey, false)).toBe(false)
     expect(shown[0]!.buttons).toEqual(['OK', 'Copy fingerprints'])
-    expect(shown[0]!.detail).toContain('open it from the sidebar')
+    expect(shown[0]!.detail).toContain('Replace the trusted key')
+  })
+
+  it('names the server, and a background check reports a changed key once, not every sample', async () => {
+    writeFileSync(FILE, JSON.stringify({ 'b.example:22': { id: 'b.example:22', fingerprint: fingerprint(oldKey), addedAt: '' } }))
+    const shownTo = shown as { message?: string }[]
+    expect(await verifyHostKey('b.example', 22, newKey, false, undefined, 'prod-db')).toBe(false)
+    expect(shownTo[0]!.message).toContain('prod-db (b.example:22)')
+    expect(shown[0]!.detail).toContain('open prod-db from the sidebar')
+    expect(await verifyHostKey('b.example', 22, newKey, false, undefined, 'prod-db')).toBe(false)
+    expect(shown).toHaveLength(1)
+    // A person connecting is still asked.
+    expect(await verifyHostKey('b.example', 22, newKey, true, undefined, 'prod-db')).toBe(false)
+    expect(shown).toHaveLength(2)
   })
 
   it('shows one dialog for every connection that meets the same changed key', async () => {

@@ -6698,7 +6698,6 @@
   "main.hostKey.changedTitle": "Host-Schlüssel geändert",
   "main.hostKey.changedMessage": "{{id}} hat einen anderen Host-Schlüssel vorgelegt, daher wurde die Verbindung gestoppt.",
   "main.hostKey.changedDetailPerson": "{{compare}}\n\nWenn er mit dem übereinstimmt, was der Server anzeigt, ersetzen Sie den vertrauenswürdigen Schlüssel und verbinden Sie sich.",
-  "main.hostKey.changedDetailBackground": "{{compare}}\n\nDies hat eine Hintergrundprüfung gefunden, daher wird hier nichts angeboten. Wenn Sie den Server neu aufgesetzt haben, öffnen Sie ihn über die Seitenleiste: Über diese Verbindung können Sie den Schlüssel ersetzen.",
   "main.hostKey.copyFingerprints": "Fingerabdrücke kopieren",
   "main.hostKey.replaceTrustedKey": "Vertrauenswürdigen Schlüssel ersetzen…",
   "main.hostKey.replaceTitle": "Vertrauenswürdigen Schlüssel ersetzen?",

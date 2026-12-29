@@ -6698,7 +6698,6 @@
   "main.hostKey.changedTitle": "Clé d’hôte modifiée",
   "main.hostKey.changedMessage": "{{id}} a présenté une clé d’hôte différente ; la connexion a donc été interrompue.",
   "main.hostKey.changedDetailPerson": "{{compare}}\n\nSi elle correspond à ce qu’affiche le serveur, remplacez la clé approuvée et connectez-vous.",
-  "main.hostKey.changedDetailBackground": "{{compare}}\n\nC’est une vérification en arrière-plan qui l’a détecté ; rien n’est donc proposé ici. Si vous avez reconstruit le serveur, ouvrez-le depuis la barre latérale : cette connexion vous permet de remplacer la clé.",
   "main.hostKey.copyFingerprints": "Copier les empreintes",
   "main.hostKey.replaceTrustedKey": "Remplacer la clé approuvée…",
   "main.hostKey.replaceTitle": "Remplacer la clé approuvée ?",

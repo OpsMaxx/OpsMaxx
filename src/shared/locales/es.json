@@ -6698,7 +6698,6 @@
   "main.hostKey.changedTitle": "La clave de host ha cambiado",
   "main.hostKey.changedMessage": "{{id}} presentó una clave de host distinta, así que se detuvo la conexión.",
   "main.hostKey.changedDetailPerson": "{{compare}}\n\nSi coincide con lo que muestra el servidor, sustituye la clave de confianza y conéctate.",
-  "main.hostKey.changedDetailBackground": "{{compare}}\n\nLo detectó una comprobación en segundo plano, así que aquí no se ofrece nada. Si reconstruiste el servidor, ábrelo desde la barra lateral: esa conexión te permite sustituir la clave.",
   "main.hostKey.copyFingerprints": "Copiar huellas",
   "main.hostKey.replaceTrustedKey": "Sustituir la clave de confianza…",
   "main.hostKey.replaceTitle": "¿Sustituir la clave de confianza?",

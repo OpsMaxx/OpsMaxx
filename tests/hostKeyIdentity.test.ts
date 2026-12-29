@@ -59,7 +59,7 @@ describe('a hop rewritten onto a local forward', () => {
 
 describe('the verifier', () => {
   it('files the key under that identity when there is one', () => {
-    expect(SSH).toMatch(/verifyHostKey\(hop\.host, hop\.port \|\| 22, key, allowPrompt, hop\.hostKeyId\)/)
+    expect(SSH).toMatch(/verifyHostKey\(\s*hop\.host,\s*hop\.port \|\| 22,\s*key,\s*allowPrompt,\s*hop\.hostKeyId[,)]/)
     expect(KNOWN).toMatch(/const id = identity \?\? `\$\{host\}:\$\{port \|\| 22\}`/)
   })
 

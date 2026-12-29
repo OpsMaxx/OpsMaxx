@@ -490,7 +490,14 @@ async function connectClient(
       tryKeyboard: true,
       // Trust-on-first-use: unknown hosts prompt, changed keys are refused.
       hostVerifier: ((key: Buffer, cb: (ok: boolean) => void) => {
-        const verdict = verifyHostKey(hop.host, hop.port || 22, key, allowPrompt, hop.hostKeyId)
+        const verdict = verifyHostKey(
+          hop.host,
+          hop.port || 22,
+          key,
+          allowPrompt,
+          hop.hostKeyId,
+          serverId ? getCachedServer(serverId)?.name : undefined
+        )
         void verdict.then((ok) => {
           // Remember that WE refused, so the error below can say so. ssh2's
           // own message for this is "Host denied (verification failed)", which
